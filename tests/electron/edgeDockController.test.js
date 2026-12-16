@@ -4205,3 +4205,20 @@ test('always-visible refresh peek hides Liquid Glass after fade-out and restores
   assert.equal(glassVisibleAtFirstOpacity, true);
   assert.equal(peek.opacity, 1);
 });
+
+test('the resting handle reports session counts and resizes with them', (t) => {
+  const fixture = createFixture({ settings: { edgeDockMode: 'autoHide' } });
+  t.after(() => fixture.controller.stop());
+  const peek = fixture.windowFor('peek');
+  fixture.ipcMain.emit('edgeDock:ready', { sender: peek.webContents });
+  const cell = (provider, sessions = []) => ({ id: provider, kind: 'provider', provider, sessions, accounts: [] });
+  fixture.controller.setCells([cell('claude'), cell('codex')]);
+  const quiet = { ...peek.bounds };
+  assert.deepEqual(sentPayload(peek, 'peek').status.map((entry) => entry.provider), ['claude', 'codex']);
+  fixture.controller.setCells([cell('claude', [{ client: 'claude', lastUsedAt: new Date().toISOString() }]), cell('codex')]);
+  const payload = sentPayload(peek, 'peek');
+  assert.equal(payload.status[0].counts.running, 1);
+  assert.ok(peek.bounds.height > quiet.height, 'a new row makes the handle longer');
+  assert.equal(peek.bounds.x + peek.bounds.width, 1200, 'and it stays flush with the edge');
+  assert.equal(payload.shape.height, peek.bounds.height);
+});

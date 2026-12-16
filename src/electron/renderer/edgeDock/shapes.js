@@ -72,12 +72,12 @@
   // desktop and centred along the window, which is larger to leave it room to
   // grow. Drawn for the right edge and mirrored for the left; `open: true` drops
   // the segment along the display edge, as the rail's outline does.
-  function peekCommands({ width, height, side = 'right', open = false, handleWidth = width, handleLength = height }) {
+  function peekCommands({ width, height, side = 'right', open = false, handleWidth = width, handleLength = height, radius = 5 }) {
     const w = width;
     const x = w - Math.min(handleWidth, w);
     const top = Math.max(0, (height - handleLength) / 2);
     const bottom = height - top;
-    const r = Math.min(w - x, (bottom - top) / 2, 5);
+    const r = Math.min(w - x, (bottom - top) / 2, radius);
     const commands = [
       ['M', w, top],
       ['L', x + r, top],
