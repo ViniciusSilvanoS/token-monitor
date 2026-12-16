@@ -921,6 +921,10 @@ if (surface === 'notch') {
 
 // ---- Rail ----------------------------------------------------------------
 
+function quotaRingOffset(remainingPercent) {
+  return RING_CIRCUMFERENCE * Math.max(0, Math.min(100, remainingPercent ?? 100)) / 100;
+}
+
 function ringNode(remainingPercent, color, mark) {
   const ring = el('div', 'edge-dock-ring');
   ring.style.setProperty('--ring-color', color);
@@ -935,8 +939,6 @@ function ringNode(remainingPercent, color, mark) {
   track.setAttribute('class', 'edge-dock-ring-track');
   // The consumed part of the ring is a tint of the provider's own colour, the
   // same treatment as the limit meters' track.
-  const trackRgb = parseColor(color);
-  if (trackRgb) track.style.stroke = `rgba(${trackRgb.join(', ')}, 0.2)`;
   const fill = document.createElementNS(SVG_NS, 'circle');
   fill.setAttribute('class', 'edge-dock-ring-fill');
   for (const circle of [track, fill]) {
@@ -944,11 +946,9 @@ function ringNode(remainingPercent, color, mark) {
     circle.setAttribute('cy', '21');
     circle.setAttribute('r', String(RING_RADIUS));
   }
-  // The ring always shows what is left, whatever the text mode: a ring that
-  // emptied as a quota recovered would read backwards next to its neighbours.
-  const remaining = remainingPercent === null ? 0 : Math.max(0, Math.min(100, remainingPercent));
+  // The colored arc grows with consumption and clears when the quota resets.
   fill.setAttribute('stroke-dasharray', String(RING_CIRCUMFERENCE));
-  fill.setAttribute('stroke-dashoffset', String(RING_CIRCUMFERENCE * (1 - remaining / 100)));
+  fill.setAttribute('stroke-dashoffset', String(quotaRingOffset(remainingPercent)));
   if (remainingPercent === null) fill.style.opacity = '0';
   svg.append(track, fill);
   // The two activity indicators animate an HTML <span> around their <svg>:
@@ -998,7 +998,7 @@ function providerCellNode(cell) {
   if (running > 0) node.dataset.running = 'yes';
   if (waiting > 0) node.dataset.waiting = 'yes';
   const color = limitProviderColor(cell.provider);
-  const shown = presentation.displayPercent(cell.remainingPercent, appearance().showLimitUsed === true);
+  const shown = presentation.displayPercent(cell.remainingPercent, true);
   const value = el('span', 'edge-dock-value');
   const unlimited = cell.creditsUnlimited ? t('settings.thirdparty.unlimited') : '';
   const hasCreditsAmount = Boolean(cell.credits) && cell.credits.amount !== null && cell.credits.amount !== undefined;
@@ -1332,8 +1332,8 @@ function animateRingArc(circle, from, to, duration, startedAt) {
   if (!circle?.animate) return;
   ringArcAnimations.get(circle)?.cancel();
   ringArcAnimations.delete(circle);
-  const fromOffset = RING_CIRCUMFERENCE * (1 - Math.max(0, Math.min(100, from)) / 100);
-  const toOffset = RING_CIRCUMFERENCE * (1 - Math.max(0, Math.min(100, to)) / 100);
+  const fromOffset = quotaRingOffset(from);
+  const toOffset = quotaRingOffset(to);
   if (Math.abs(toOffset - fromOffset) < 0.001) return;
   const animation = circle.animate([
     { strokeDashoffset: `${fromOffset}px` },
@@ -1570,9 +1570,9 @@ function sweepRingsIn() {
     const distance = Math.abs(cell.offsetTop + cell.offsetHeight / 2 - half);
     const delay = RING_SWEEP_DELAY_MS + Math.min(1, distance / half) * RING_SWEEP_SPREAD_MS;
     // An empty ring has no arc to draw, but its figure still arrives with the wave.
-    if (circle?.animate && remaining > 0) hold(circle.animate([
+    if (circle?.animate && cell.dataset.ringRemaining !== '' && remaining < 100) hold(circle.animate([
       { strokeDashoffset: `${RING_CIRCUMFERENCE}px` },
-      { strokeDashoffset: `${RING_CIRCUMFERENCE * (1 - Math.min(100, remaining) / 100)}px` }
+      { strokeDashoffset: `${quotaRingOffset(remaining)}px` }
     ], { duration: RING_SWEEP_MS, easing: RING_SWEEP_EASING, fill: 'backwards' }), delay);
     const figure = cell.querySelector('.edge-dock-value');
     if (figure?.animate) hold(figure.animate([
