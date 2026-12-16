@@ -297,13 +297,52 @@ function edgeDockRailBounds({ workArea, side, offset, floatingX = null, cellCoun
   return { x: Math.round(x), y: railTop(workArea, length, offset, metrics), width: metrics.railWidth, height: length, cells };
 }
 
+// The handle while it carries session counts: one mark per provider with a line
+// per non-zero state. The page lays its content out on the same numbers
+// (.edge-dock-handle in dock.css), at the dock's own scale.
+const EDGE_DOCK_STATUS_HANDLE = Object.freeze({
+  width: 30,
+  radius: 10,
+  padding: 10,
+  mark: 13,
+  row: 11,
+  rowGap: 6,
+  providerGap: 13,
+  growWidth: 2,
+  growLength: 6,
+  // Clear of the grown handle, for its outline.
+  margin: 2
+});
+
+function edgeDockStatusHandleMetrics(metrics, rowCounts, scale = 1) {
+  if (!rowCounts?.length) return metrics;
+  const s = EDGE_DOCK_STATUS_HANDLE;
+  const length = s.padding * 2 + s.providerGap * (rowCounts.length - 1)
+    + rowCounts.reduce((sum, rows) => sum + s.mark + rows * (s.rowGap + s.row), 0);
+  const px = (value) => Math.round(value * scale);
+  const handleNearWidth = px(s.width + s.growWidth);
+  const handleNearLength = px(length + s.growLength);
+  return {
+    ...metrics,
+    handleWidth: px(s.width),
+    handleLength: px(length),
+    handleNearWidth,
+    handleNearLength,
+    handleRadius: px(s.radius),
+    peekWidth: handleNearWidth + s.margin,
+    peekLength: handleNearLength + s.margin * 2
+  };
+}
+
 function edgeDockPeekBounds({ workArea, side, railBounds, metrics = EDGE_DOCK_METRICS }) {
   if (!workArea || !railBounds) return null;
   const x = normalizeEdgeDockSide(side) === 'left'
     ? workArea.x
     : workArea.x + workArea.width - metrics.peekWidth;
   const height = metrics.peekLength;
-  const y = railBounds.y + Math.round((railBounds.height - height) / 2);
+  const centred = railBounds.y + Math.round((railBounds.height - height) / 2);
+  // A handle longer than its rail must not run off the display beside it.
+  const y = Math.max(workArea.y, Math.min(centred, workArea.y + workArea.height - height));
   return { x: Math.round(x), y, width: metrics.peekWidth, height };
 }
 
@@ -632,6 +671,7 @@ module.exports = {
   edgeDockHandleZones,
   edgeDockOvershootBounds,
   edgeDockPeekBounds,
+  edgeDockStatusHandleMetrics,
   edgeDockPlacementForDrop,
   edgeDockPollDelay,
   edgeDockRailBounds,

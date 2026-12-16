@@ -17,6 +17,7 @@ const {
   edgeDockHandleBounds,
   edgeDockHandleZones,
   edgeDockPeekBounds,
+  edgeDockStatusHandleMetrics,
   edgeDockPlacementForDrop,
   edgeDockPollDelay,
   edgeDockRailBounds,
@@ -40,9 +41,11 @@ const { createSpendTooltip } = require('./spendTooltip');
 const { historyRowKey } = require('../limits/historyIdentity');
 const { normalizeWindowsDockBackdropMode } = require('../windowsBackdropMode');
 const { normalizeEdgeDockBackdropMode } = require('../macBackdropMode');
+const { handleStatus } = require('../renderer/edgeDock/presentation');
 const { bubbleCommands, peekCommands, railCommands, refreshCommands, toPolygons, toSvgPath } = require('../renderer/edgeDock/shapes');
 
 const SURFACES = Object.freeze(['peek', 'rail', 'bubble']);
+const PEEK_STATUS_POLL_MS = 1_000;
 const DISPLAY_EVENTS = ['display-added', 'display-removed', 'display-metrics-changed'];
 // How often `alwaysExceptFullScreen` re-checks for a full-screen app. The macOS
 // Space transition itself takes longer than this, so a faster poll would only
@@ -332,6 +335,10 @@ function createDisplayDock(deps, fixedDisplay) {
   // transition, which could only animate the tint over a material already at
   // its final size.
   let peekNear = false;
+  // What the resting handle reports, as last derived from the cells. Held rather
+  // than derived per layout: the cursor poll lays out many times a second.
+  let peekStatus = [];
+  let peekStatusCheckedAt = 0;
   let handleGrowth = 0;
   let handleGrowthTimer = null;
   let pointerOnHandle = false;
@@ -518,12 +525,13 @@ function createDisplayDock(deps, fixedDisplay) {
     const cardSpace = side === 'left' ? workArea.x + workArea.width - rail.x - rail.width : rail.x - workArea.x;
     const bm = bubbleMetrics();
     const bubbleWidth = Math.min(bm.bubbleWidth, cardSpace - bm.bubbleGap - bm.bubbleTail - bm.screenMargin);
-    const peek = edgeDockPeekBounds({ workArea, side, railBounds: rail, metrics: m });
+    const hm = handleMetrics();
+    const peek = edgeDockPeekBounds({ workArea, side, railBounds: rail, metrics: hm });
     // The handle as drawn takes the pointer; the resting handle alone decides the
     // fast reveal, so how soon the rail opens never depends on how far the
     // handle has grown under the pointer.
-    const handle = edgeDockHandleBounds({ side, peekBounds: peek, handle: handleSize(), metrics: m });
-    const restingHandle = edgeDockHandleBounds({ side, peekBounds: peek, metrics: m });
+    const handle = edgeDockHandleBounds({ side, peekBounds: peek, handle: handleSize(), metrics: hm });
+    const restingHandle = edgeDockHandleBounds({ side, peekBounds: peek, metrics: hm });
     const trigger = edgeDockTriggerBounds({ workArea, displayBounds: current.bounds, side, railBounds: rail, metrics: m });
     const overshoot = edgeDockOvershootBounds({ side, triggerBounds: trigger, metrics: m });
     const zones = edgeDockHandleZones({ side, peekBounds: peek, metrics: m });
@@ -746,9 +754,26 @@ function createDisplayDock(deps, fixedDisplay) {
   // Quarter-pixel steps: fine enough to read as continuous at 2x, coarse enough
   // that the mask is not rebuilt for a change no display can show.
   function handleSize() {
-    const m = metrics();
+    const m = handleMetrics();
     const lerp = (a, b) => Math.round((a + (b - a) * handleGrowth) * 4) / 4;
     return { width: lerp(m.handleWidth, m.handleNearWidth), length: lerp(m.handleLength, m.handleNearLength) };
+  }
+
+  function handleMetrics() {
+    const rows = peekStatus.map(({ counts }) => Object.values(counts).filter(Boolean).length);
+    return edgeDockStatusHandleMetrics(metrics(), rows, dockScale());
+  }
+
+  // Session states also move on the clock (a finished turn ages out, a live
+  // lease lapses), so the cursor poll asks again even when no stats arrive.
+  function refreshPeekStatus() {
+    peekStatusCheckedAt = Date.now();
+    const next = settings().edgeDockRunningIndicatorEnabled === false ? [] : handleStatus(cells, peekStatusCheckedAt);
+    if (JSON.stringify(next) === JSON.stringify(peekStatus)) return;
+    peekStatus = next;
+    if (!running || peekMode !== 'handle') return;
+    placeSurface('peek', layout()?.peek);
+    render('peek');
   }
 
   function showPeekWindow(visible, duration) {
@@ -828,7 +853,7 @@ function createDisplayDock(deps, fixedDisplay) {
         maxCardHeight: maxCardHeight()
       };
     }
-    return { ...base, peeking, peekMode, refreshable: canRefreshLimits() === true };
+    return { ...base, peeking, peekMode, ...(peekMode === 'handle' ? { status: peekStatus } : {}), refreshable: canRefreshLimits() === true };
   }
 
   // Stats arrive every few seconds and mostly change nothing a surface shows;
@@ -1087,7 +1112,8 @@ function createDisplayDock(deps, fixedDisplay) {
         height: bounds.height,
         side,
         handleWidth: handleSize().width,
-        handleLength: handleSize().length
+        handleLength: handleSize().length,
+        radius: handleMetrics().handleRadius
       };
       return { closed: peekCommands(options), outline: peekCommands({ ...options, open: true }) };
     }
@@ -1621,6 +1647,7 @@ function createDisplayDock(deps, fixedDisplay) {
     pollTimer = null;
     if (!running) return;
     try {
+      if (Date.now() - peekStatusCheckedAt >= PEEK_STATUS_POLL_MS) refreshPeekStatus();
       const point = screen.getCursorScreenPoint();
       const current = layout();
       syncRailPointer();
@@ -2143,6 +2170,7 @@ function createDisplayDock(deps, fixedDisplay) {
       const placedId = bubblePlaced?.cellId || null;
       const previous = cells.map((cell) => cell.id).join(',');
       cells = next;
+      refreshPeekStatus();
       if (!running) return;
       if (heldReveal) {
         // Laid out on these cells as it shows, so it never opens at a guess.

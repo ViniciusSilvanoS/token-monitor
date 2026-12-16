@@ -868,10 +868,13 @@ function renderPeek(payload) {
     paintRefreshButton();
     return;
   }
-  root.setAttribute('aria-label', t('settings.display.edgeDock'));
   // The handle is the silhouette itself (updateShape), tinted and outlined as the
-  // rail is; the refresh button is the only content this window carries.
-  if (contentLayer.firstChild) contentLayer.replaceChildren();
+  // rail is, carrying the session counts when there are providers to report on.
+  const status = payload.status || [];
+  root.setAttribute('aria-label', [t('settings.display.edgeDock'), ...status.map(({ provider, counts }) => (
+    [providerLabel(provider), ...spokenStateCounts(counts)].join(' ')))].join(', '));
+  if (status.length) renderHandleStatus(status);
+  else if (contentLayer.firstChild) contentLayer.replaceChildren();
   // The handle's exit is a move, not a blink, so the withdrawn pose is held as a
   // class and one transition carries it both ways (see the handle's rules). The
   // class goes on with the first render, which is what keeps a page that loads
@@ -918,6 +921,10 @@ if (surface === 'notch') {
 
 // ---- Rail ----------------------------------------------------------------
 
+function quotaRingOffset(remainingPercent) {
+  return RING_CIRCUMFERENCE * Math.max(0, Math.min(100, remainingPercent ?? 100)) / 100;
+}
+
 function ringNode(remainingPercent, color, mark) {
   const ring = el('div', 'edge-dock-ring');
   ring.style.setProperty('--ring-color', color);
@@ -932,8 +939,6 @@ function ringNode(remainingPercent, color, mark) {
   track.setAttribute('class', 'edge-dock-ring-track');
   // The consumed part of the ring is a tint of the provider's own colour, the
   // same treatment as the limit meters' track.
-  const trackRgb = parseColor(color);
-  if (trackRgb) track.style.stroke = `rgba(${trackRgb.join(', ')}, 0.2)`;
   const fill = document.createElementNS(SVG_NS, 'circle');
   fill.setAttribute('class', 'edge-dock-ring-fill');
   for (const circle of [track, fill]) {
@@ -941,11 +946,9 @@ function ringNode(remainingPercent, color, mark) {
     circle.setAttribute('cy', '21');
     circle.setAttribute('r', String(RING_RADIUS));
   }
-  // The ring always shows what is left, whatever the text mode: a ring that
-  // emptied as a quota recovered would read backwards next to its neighbours.
-  const remaining = remainingPercent === null ? 0 : Math.max(0, Math.min(100, remainingPercent));
+  // The colored arc grows with consumption and clears when the quota resets.
   fill.setAttribute('stroke-dasharray', String(RING_CIRCUMFERENCE));
-  fill.setAttribute('stroke-dashoffset', String(RING_CIRCUMFERENCE * (1 - remaining / 100)));
+  fill.setAttribute('stroke-dashoffset', String(quotaRingOffset(remainingPercent)));
   if (remainingPercent === null) fill.style.opacity = '0';
   svg.append(track, fill);
   // The two activity indicators animate an HTML <span> around their <svg>:
@@ -995,7 +998,7 @@ function providerCellNode(cell) {
   if (running > 0) node.dataset.running = 'yes';
   if (waiting > 0) node.dataset.waiting = 'yes';
   const color = limitProviderColor(cell.provider);
-  const shown = presentation.displayPercent(cell.remainingPercent, appearance().showLimitUsed === true);
+  const shown = presentation.displayPercent(cell.remainingPercent, true);
   const value = el('span', 'edge-dock-value');
   const unlimited = cell.creditsUnlimited ? t('settings.thirdparty.unlimited') : '';
   const hasCreditsAmount = Boolean(cell.credits) && cell.credits.amount !== null && cell.credits.amount !== undefined;
@@ -1032,9 +1035,7 @@ function providerCellNode(cell) {
   value.dataset.severity = (hasCreditsAmount || unlimited) && (severitySource === null || severitySource === undefined)
     ? 'ok'
     : displaySeverity(severitySource);
-  node.dataset.counts = 'yes';
-  node.append(ringNode(cell.remainingPercent, color, markNode(cell.provider, null, false, { limit: true })), value,
-    stateCountsNode(running, waiting, providerDoneCount(cell.sessions)));
+  node.append(ringNode(cell.remainingPercent, color, markNode(cell.provider, null, false, { limit: true })), value);
   // The spinner is decorative and carries no text, so the state it announces is
   // spoken here instead, from the same reading it is drawn from.
   const spoken = [providerLabel(cell.provider), unlimited || value.textContent];
@@ -1044,37 +1045,66 @@ function providerCellNode(cell) {
   return node;
 }
 
-// Sessions that finished their turn and are still inside the "recently ended"
-// window; the same reading the card's "Terminou" group draws from.
-function providerDoneCount(sessions) {
-  return presentation.sessionMembers(sessions).filter(row => presentation.sessionActivityState(row) === 'ended').length;
-}
+const STATE_COUNTS = Object.freeze([
+  { state: 'waiting', label: 'edgeDock.waitingCount', glyph: 'M4 2.5v7M8 2.5v7' },
+  { state: 'running', label: 'edgeDock.runningCount', glyph: 'M6 1.5a4.5 4.5 0 1 0 4.5 4.5' },
+  { state: 'finished', label: 'edgeDock.finishedCount', glyph: 'M2 6.5l2.8 2.8L10 3.5' }
+]);
 
-const COUNT_GLYPHS = Object.freeze({
-  waiting: 'M4 2.5v7M8 2.5v7',
-  running: 'M6 1.5a4.5 4.5 0 1 0 4.5 4.5',
-  done: 'M2 6.5l2.8 2.8L10 3.5'
-});
-
-// One line under each provider's figure: how many sessions need the user, are
-// running, or just finished. Always present, so the cell keeps one height whether
-// or not anything is happening. Each count is drawn only when it is non-zero.
-function stateCountsNode(running, waiting, done) {
-  const row = el('span', 'edge-dock-cell-counts');
-  row.setAttribute('aria-hidden', 'true');
-  for (const [kind, count] of [['waiting', waiting], ['running', running], ['done', done]]) {
-    if (!count) continue;
-    const item = el('span', `edge-dock-cell-count is-${kind}`);
+// One glyph and figure per state that has anything to count.
+function stateCountNodes(counts) {
+  return STATE_COUNTS.filter(({ state: name }) => counts[name] > 0).map(({ state: name, glyph }) => {
+    const item = el('span', 'edge-dock-count');
+    item.dataset.state = name;
     const svg = document.createElementNS(SVG_NS, 'svg');
     svg.setAttribute('viewBox', '0 0 12 12');
-    svg.setAttribute('aria-hidden', 'true');
     const path = document.createElementNS(SVG_NS, 'path');
-    path.setAttribute('d', COUNT_GLYPHS[kind]);
+    path.setAttribute('d', glyph);
     svg.append(path);
-    item.append(svg, el('span', '', count));
-    row.append(item);
+    item.append(svg, el('span', '', counts[name]));
+    return item;
+  });
+}
+
+function spokenStateCounts(counts) {
+  return STATE_COUNTS.filter(({ state: name }) => counts[name] > 0)
+    .map(({ state: name, label }) => t(label, { count: counts[name] }));
+}
+
+// The rail's provider cell with its counts beneath the figure. The notch shares
+// providerCellNode but has its own proportions, so the line is added here. It is
+// kept while empty so the ring does not move as work starts and stops.
+function railProviderCellNode(cell) {
+  const node = providerCellNode(cell);
+  if (appearance().edgeDockRunningIndicatorEnabled === false) return node;
+  const counts = presentation.sessionStateCounts(cell);
+  node.classList.add('has-counts');
+  const row = el('span', 'edge-dock-counts');
+  row.append(...stateCountNodes(counts));
+  node.append(row);
+  if (counts.finished > 0) {
+    node.setAttribute('aria-label', `${node.getAttribute('aria-label')} ${t('edgeDock.finishedCount', { count: counts.finished })}`);
   }
-  return row;
+  return node;
+}
+
+// The resting handle's reading: each provider's mark over its counts. Rebuilt
+// only when a count moves, so the handle growing under the pointer does not
+// restart the running glyph.
+function renderHandleStatus(status) {
+  const key = JSON.stringify(status);
+  if (contentLayer.firstChild?.dataset?.statusKey === key) return;
+  const handle = el('div', 'edge-dock-handle');
+  handle.dataset.statusKey = key;
+  handle.setAttribute('aria-hidden', 'true');
+  for (const { provider, counts } of status) {
+    const group = el('div', 'edge-dock-handle-provider');
+    const items = stateCountNodes(counts);
+    group.classList.toggle('is-idle', items.length === 0);
+    group.append(markNode(provider, null, false, { limit: true }), ...items);
+    handle.append(group);
+  }
+  contentLayer.replaceChildren(handle);
 }
 
 function formatRate(rate) {
@@ -1302,8 +1332,8 @@ function animateRingArc(circle, from, to, duration, startedAt) {
   if (!circle?.animate) return;
   ringArcAnimations.get(circle)?.cancel();
   ringArcAnimations.delete(circle);
-  const fromOffset = RING_CIRCUMFERENCE * (1 - Math.max(0, Math.min(100, from)) / 100);
-  const toOffset = RING_CIRCUMFERENCE * (1 - Math.max(0, Math.min(100, to)) / 100);
+  const fromOffset = quotaRingOffset(from);
+  const toOffset = quotaRingOffset(to);
   if (Math.abs(toOffset - fromOffset) < 0.001) return;
   const animation = circle.animate([
     { strokeDashoffset: `${fromOffset}px` },
@@ -1540,9 +1570,9 @@ function sweepRingsIn() {
     const distance = Math.abs(cell.offsetTop + cell.offsetHeight / 2 - half);
     const delay = RING_SWEEP_DELAY_MS + Math.min(1, distance / half) * RING_SWEEP_SPREAD_MS;
     // An empty ring has no arc to draw, but its figure still arrives with the wave.
-    if (circle?.animate && remaining > 0) hold(circle.animate([
+    if (circle?.animate && cell.dataset.ringRemaining !== '' && remaining < 100) hold(circle.animate([
       { strokeDashoffset: `${RING_CIRCUMFERENCE}px` },
-      { strokeDashoffset: `${RING_CIRCUMFERENCE * (1 - Math.min(100, remaining) / 100)}px` }
+      { strokeDashoffset: `${quotaRingOffset(remaining)}px` }
     ], { duration: RING_SWEEP_MS, easing: RING_SWEEP_EASING, fill: 'backwards' }), delay);
     const figure = cell.querySelector('.edge-dock-value');
     if (figure?.animate) hold(figure.animate([
@@ -1597,7 +1627,7 @@ function renderRail(payload) {
   const rollSnapshot = railNumberRoll.capture(railNode);
   const nodes = [];
   (payload.cells || []).forEach((cell, index) => {
-    const node = cell.kind === 'stat' ? statCellNode(cell) : cell.kind === 'plugin' ? pluginCellNode(cell, retainedPlugins.get(cell.id)?.dataset.pluginRef === cell.ref ? retainedPlugins.get(cell.id) : null) : providerCellNode(cell);
+    const node = cell.kind === 'stat' ? statCellNode(cell) : cell.kind === 'plugin' ? pluginCellNode(cell, retainedPlugins.get(cell.id)?.dataset.pluginRef === cell.ref ? retainedPlugins.get(cell.id) : null) : railProviderCellNode(cell);
     node.dataset.cellId = cell.id;
     node.dataset.key = cell.id;
     node.dataset.index = String(index);
@@ -2732,7 +2762,8 @@ function sessionsExpiryDelayMs() {
     // otherwise pin the delay to the floor and re-arm on every pass.
     const runningExpiry = presentation.nextRunningExpiryAt(cell.sessions, now);
     const cacheExpiry = sessionLive.nextSessionStatusChangeAt(presentation.sessionMembers(cell.sessions), now);
-    const expiresAt = [runningExpiry, cacheExpiry].filter((at) => at > now).sort((a, b) => a - b)[0] || 0;
+    const finishedExpiries = (cell.finishedAt || []).map(at => at + sessionLive.RUNNING_WINDOW_MS + 1);
+    const expiresAt = [runningExpiry, cacheExpiry, ...finishedExpiries].filter((at) => at > now).sort((a, b) => a - b)[0] || 0;
     if (expiresAt > now && (!soonest || expiresAt < soonest)) soonest = expiresAt;
   }
   if (!soonest) return 0;

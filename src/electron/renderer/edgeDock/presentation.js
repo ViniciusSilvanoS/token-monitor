@@ -505,6 +505,30 @@
     return { count: rows.length, rows };
   }
 
+  // How many of a provider's sessions need the user, are working, or finished
+  // within the activity window. Finished sessions are read from their own list:
+  // the card caps its quiet rows, so counting those would lose finished work
+  // whenever enough sessions are running.
+  function sessionStateCounts(cell, now = Date.now()) {
+    return {
+      waiting: waitingSessionSummary(cell?.sessions, now).count,
+      running: runningSessionSummary(cell?.sessions, now).count,
+      finished: (cell?.finishedAt || []).filter(at => now - at <= sessionLive.RUNNING_WINDOW_MS).length
+    };
+  }
+
+  // The providers the resting handle names. Claude and Codex keep their place
+  // while quiet, so a position always means the same tool; any other provider
+  // appears only while it has something to report.
+  const HANDLE_PROVIDERS = new Set(['claude', 'codex']);
+  function handleStatus(cells, now = Date.now()) {
+    return (cells || [])
+      .filter(cell => cell?.kind === 'provider' && Array.isArray(cell.sessions))
+      .map(cell => ({ provider: cell.provider, counts: sessionStateCounts(cell, now) }))
+      .filter(({ provider, counts }) => HANDLE_PROVIDERS.has(provider)
+        || counts.waiting + counts.running + counts.finished > 0);
+  }
+
   // Re-project when a running window or registry observation expires. Waiting
   // and explicit idle can fall back to running too, so every lease matters.
   function nextRunningExpiryAt(sessions, now = Date.now()) {
@@ -548,6 +572,12 @@
     const quiet = rows.filter(row => !['running', 'waiting'].includes(states.get(row.key)))
       .slice(0, Math.max(0, RECENT_SESSION_COUNT - running.length - waiting.length));
     return [...waiting, ...running, ...quiet].map(grouped.project);
+  }
+
+  function finishedSessionTimes(provider, grouped) {
+    return grouped.rows
+      .filter(row => providerForClient(normalizedId(row.client)) === provider && grouped.stateFor(row) === 'ended')
+      .map(row => row.sortTime);
   }
 
   function providerUsage(stats, provider) {
@@ -653,6 +683,7 @@
     // sessions in card" into an off switch for the rail's activity mark, which is a
     // reading the card was never asked about.
     const sessions = recentSessionsFor(id, options.groupedSessions);
+    const finishedAt = finishedSessionTimes(id, options.groupedSessions);
     return {
       id,
       kind: 'provider',
@@ -703,6 +734,7 @@
         syncActive: options.syncActive === true
       },
       sessions,
+      ...(finishedAt.length ? { finishedAt } : {}),
       // What the card draws of those rows. The rail's mark reads them whatever this
       // says, because whether a tool is working is not the card's question.
       showSessions: options.showSessions !== false,
@@ -1011,6 +1043,8 @@
     sessionMembers,
     runningSessionSummary,
     waitingSessionSummary,
+    sessionStateCounts,
+    handleStatus,
     connectedLimitProviders,
     displayPercent,
     edgeDockCellSignature,
