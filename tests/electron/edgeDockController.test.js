@@ -163,12 +163,17 @@ test('rail hover reports entry and exit without changing the pinned mode', async
   const rail = fixture.windowFor('rail');
   const hover = () => rail.webContents.messages.filter(message => message.channel === 'edgeDock:railHover')
     .map(message => message.payload.hovered);
+  const resting = rail.getBounds();
+  const restingFirstCell = resting.y + sentPayload(rail, 'rail').cellLayout.tops[0];
   fixture.screen.point = { x: rail.bounds.x + rail.bounds.width / 2, y: rail.bounds.y + 45 };
   await new Promise(resolve => setTimeout(resolve, 120));
   assert.equal(hover().at(-1), true);
+  assert.equal(rail.bounds.height, resting.height + EDGE_DOCK_METRICS.controlHeight);
+  assert.equal(rail.bounds.y + sentPayload(rail, 'rail').cellLayout.tops[0], restingFirstCell);
   fixture.screen.point = { x: 100, y: 100 };
   await new Promise(resolve => setTimeout(resolve, 120));
   assert.equal(hover().at(-1), false);
+  assert.deepEqual(rail.getBounds(), resting);
   assert.equal(fixture.settings.edgeDockMode, 'always');
 });
 
@@ -867,6 +872,7 @@ test('an open card follows its cell id across removal and reorder', (t) => {
   assert.equal(sentPayload(rail, 'rail').focusCellId, 'codex');
   const reordered = edgeDockBubbleBounds({
     railBounds: rail.bounds,
+    metrics: { ...EDGE_DOCK_METRICS, controlHeight: 0 },
     cellIndex: 0,
     height: 180,
     workArea: fixture.screen.displays[0].workArea,
@@ -1039,7 +1045,7 @@ test('the dock size scales its windows and zooms their pages to match', (t) => {
     assert.equal(fixture.windowFor(surface).options.webPreferences.zoomFactor, 1.25, `${surface} page zoom`);
   }
   // The page lays its cells out in its own, unzoomed units.
-  const windowLayout = edgeDockCellLayout(workArea, ['provider', 'provider', 'provider'], large);
+  const windowLayout = edgeDockCellLayout(workArea, ['provider', 'provider', 'provider'], { ...large, controlHeight: 0 });
   const payload = sentPayload(rail, 'rail');
   assert.equal(payload.zoom, 1.25);
   assert.deepEqual(payload.cellLayout.tops, windowLayout.tops.map((top) => top / 1.25));
@@ -1047,7 +1053,7 @@ test('the dock size scales its windows and zooms their pages to match', (t) => {
   // A card measured by its page in page units opens a window that many times larger.
   fixture.ipcMain.emit('edgeDock:click', { sender: rail.webContents }, { cellIndex: 1 });
   fixture.ipcMain.emit('edgeDock:bubbleSize', { sender: bubble.webContents }, { cellId: 'codex', height: 180 });
-  const { tailY: _tailY, ...expected } = edgeDockBubbleBounds({ railBounds: rail.bounds, cellIndex: 1, height: 225, workArea, side: 'right', metrics: large });
+  const { tailY: _tailY, ...expected } = edgeDockBubbleBounds({ railBounds: rail.bounds, cellIndex: 1, height: 225, workArea, side: 'right', metrics: { ...large, controlHeight: 0 } });
   assert.deepEqual(paintedCardBounds(bubble), expected);
   assert.equal(sentPayload(bubble, 'bubble').placed.height, 180, 'the page keeps its own measurement');
   assert.equal(sentPayload(bubble, 'bubble').maxCardHeight, Math.floor((workArea.height - EDGE_DOCK_METRICS.screenMargin * 2) / 1.25));
@@ -1196,7 +1202,7 @@ test('a drag on a larger dock keeps the grab point under the pointer', async (t)
     pointer: { x: 1100, y: 420 },
     grabOffsetY: 45,
     cellKinds: ['provider', 'provider', 'provider'],
-    metrics: scaledEdgeDockMetrics(1.5)
+    metrics: { ...scaledEdgeDockMetrics(1.5), controlHeight: 0 }
   });
   assert.equal(fixture.placements.at(-1).offset, expected.offset);
 });
@@ -1886,7 +1892,8 @@ test('a rail revealed before any cells is held until the first list arrives', (t
   const cells = ['claude', 'codex', 'cursor'].map((id) => ({ id, kind: 'provider', label: id }));
   fixture.controller.setCells(cells);
   assert.equal(rail.opacity, 1);
-  assert.equal(rail.bounds.height, edgeDockCellLayout({ height: 860 }, cells.map(() => 'provider')).length);
+  assert.equal(rail.bounds.height, edgeDockCellLayout({ height: 860 }, cells.map(() => 'provider'),
+    { ...EDGE_DOCK_METRICS, controlHeight: 0 }).length);
   assert.equal(sentPayload(rail, 'rail').cells.length, 3);
 });
 

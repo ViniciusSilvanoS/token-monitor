@@ -521,7 +521,19 @@ function createDisplayDock(deps, fixedDisplay) {
     const { side: dockSide, offset, floatingX } = placement();
     const workArea = current.workArea;
     const m = metrics();
-    const rail = edgeDockRailBounds({ workArea, side: dockSide, offset, floatingX, cellKinds: cellKinds(), metrics: m });
+    // Keep the cells stationary when the hover toolbar opens above them.
+    // The resting rail has no toolbar space; clamp the expanded rail to the
+    // work area when there is insufficient room above it.
+    const restingRail = edgeDockRailBounds({ workArea, side: dockSide, offset, floatingX,
+      cellKinds: cellKinds(), metrics: { ...m, controlHeight: 0 } });
+    const rail = pointerOnRail
+      ? edgeDockRailBounds({ workArea, side: dockSide, offset, floatingX, cellKinds: cellKinds(), metrics: m })
+      : restingRail;
+    if (pointerOnRail) {
+      const minY = workArea.y + m.screenMargin;
+      const maxY = workArea.y + workArea.height - rail.height - m.screenMargin;
+      rail.y = Math.round(Math.max(minY, Math.min(maxY, restingRail.y - m.controlHeight)));
+    }
     const side = floatingX === null ? dockSide : rail.x + rail.width / 2 < workArea.x + workArea.width / 2 ? 'left' : 'right';
     const cardSpace = side === 'left' ? workArea.x + workArea.width - rail.x - rail.width : rail.x - workArea.x;
     const bm = bubbleMetrics();
@@ -1698,10 +1710,13 @@ function createDisplayDock(deps, fixedDisplay) {
           cellIndex: revealed ? edgeDockCellAt(point, current.rail, cells.length, metrics()) : null
         };
         const enteredRail = input.inRail && !pointerOnRail;
-        if (input.inRail !== pointerOnRail && ready.rail) {
-          send('rail', 'edgeDock:railHover', { hovered: input.inRail });
+        const hoverRail = input.inRail || (pointerOnRail && revealed && rectContains(current.overshoot, point));
+        if (hoverRail !== pointerOnRail) {
+          pointerOnRail = hoverRail;
+          if (ready.rail) send('rail', 'edgeDock:railHover', { hovered: pointerOnRail });
+          positionRail();
+          render('rail');
         }
-        pointerOnRail = input.inRail;
         // Use the existing hover delay to prepare the card. A direct click
         // can also reach showBubble before the first poll.
         if (enteredRail) loadSurfacePage('bubble');
@@ -1765,7 +1780,7 @@ function createDisplayDock(deps, fixedDisplay) {
       grabOffsetX: drag.grabOffsetX * scale,
       grabOffsetY: drag.grabOffsetY * scale,
       cellKinds: cellKinds(),
-      metrics: scaledEdgeDockMetrics(scale)
+      metrics: { ...scaledEdgeDockMetrics(scale), controlHeight: pointerOnRail ? scaledEdgeDockMetrics(scale).controlHeight : 0 }
     });
     if (!next) return;
     next.displayId = normalizeEdgeDockDisplayId(targetDisplay?.id);
