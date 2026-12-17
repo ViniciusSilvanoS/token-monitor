@@ -1223,3 +1223,7 @@ html.edge-dock-reduced-motion .edge-dock-root * {
 
 /* Like built-in readouts, rolling glyphs need room for their outgoing ink. */
 .edge-dock-plugin-cell .pv-compact-value[data-token-number-animation="roll"] { overflow: visible; }
+
+.edge-dock-controls { position: absolute; top: 0; right: 0; display: flex; z-index: 5; }
+.edge-dock-controls button { border: 0; background: var(--glass-bg, #252525); color: var(--text, white); font-size: 12px; cursor: pointer; padding: 1px 3px; }
+.edge-dock-controls.is-pinned button:first-child { color: var(--accent, #55c5d0); }

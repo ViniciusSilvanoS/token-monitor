@@ -937,10 +937,10 @@ function ringNode(remainingPercent, color, mark) {
   svg.setAttribute('aria-hidden', 'true');
   const track = document.createElementNS(SVG_NS, 'circle');
   track.setAttribute('class', 'edge-dock-ring-track');
-  // The consumed part of the ring is a tint of the provider's own colour, the
-  // same treatment as the limit meters' track.
   const fill = document.createElementNS(SVG_NS, 'circle');
   fill.setAttribute('class', 'edge-dock-ring-fill');
+  // Reflect around the horizontal centerline before the SVG's -90° rotation.
+  fill.setAttribute('transform', 'translate(0 42) scale(1 -1)');
   for (const circle of [track, fill]) {
     circle.setAttribute('cx', '21');
     circle.setAttribute('cy', '21');
@@ -1620,6 +1620,21 @@ function renderRail(payload) {
     contentLayer.append(railNode);
     bindRailGestures(railNode);
   }
+  let controls = contentLayer.querySelector('.edge-dock-controls');
+  if (!controls) {
+    controls = el('div', 'edge-dock-controls');
+    for (const [action, symbol, label] of [['pin', '⌖', 'Fixar ou desafixar Dock'], ['close', '×', 'Fechar Dock']]) {
+      const button = document.createElement('button');
+      button.textContent = symbol;
+      button.title = label;
+      button.setAttribute('aria-label', label);
+      button.addEventListener('pointerdown', event => event.stopPropagation());
+      button.addEventListener('click', event => { event.stopPropagation(); bridge.control(action); });
+      controls.append(button);
+    }
+    contentLayer.append(controls);
+  }
+  controls.classList.toggle('is-pinned', payload.always === true);
   const layout = payload.cellLayout || null;
   railNode.classList.toggle('is-compact', layout?.compact === true);
   const retainedPlugins = new Map([...railNode.children].filter(node => node.dataset.pluginRef).map(node => [node.dataset.cellId, node]));
