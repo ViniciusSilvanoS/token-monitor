@@ -1578,8 +1578,8 @@ test('overshoot band extends the trigger past the edge onto a neighbouring displ
 
 test('cursor resolves to the cell under it, including the gap below a cell', () => {
   const rail = edgeDockRailBounds({ workArea, side: 'right', offset: 0, cellCount: 3 });
-  const { shoulder, padding, cellHeight, cellGap } = EDGE_DOCK_METRICS;
-  const top = shoulder + padding;
+  const { shoulder, padding, controlHeight, cellHeight, cellGap } = EDGE_DOCK_METRICS;
+  const top = shoulder + padding + controlHeight;
   const at = (dy) => edgeDockCellAt({ x: rail.x + 10, y: rail.y + dy }, rail, 3);
   // The shoulders belong to the rail window but hold no cell.
   assert.equal(at(shoulder / 2), null);
@@ -1592,7 +1592,7 @@ test('cursor resolves to the cell under it, including the gap below a cell', () 
 
 test('only the column around the marks is a hover target, not the screen edge', () => {
   const rail = edgeDockRailBounds({ workArea, side: 'right', offset: 0, cellCount: 2 });
-  const y = rail.y + EDGE_DOCK_METRICS.shoulder + EDGE_DOCK_METRICS.padding + 20;
+  const y = rail.y + EDGE_DOCK_METRICS.shoulder + EDGE_DOCK_METRICS.padding + EDGE_DOCK_METRICS.controlHeight + 20;
   const centerX = rail.x + rail.width / 2;
   assert.equal(edgeDockCellAt({ x: centerX, y }, rail, 2), 0);
   assert.equal(edgeDockCellAt({ x: centerX + EDGE_DOCK_METRICS.hitRadius, y }, rail, 2), 0);
@@ -1611,11 +1611,36 @@ test('the leave corridor is only the gap between card and rail, not their boundi
   assert.deepEqual(left, { x: 58, y: 50, width: 16, height: 100 });
 });
 
+test('pin and close controls fit inside the rail silhouette above the first cell', () => {
+  const css = readRendererFile(path.join('edgeDock', 'dock.css'));
+  const top = Number(css.match(/\.edge-dock-controls\s*\{[\s\S]*?top:\s*(\d+)px/)[1]);
+  for (const scale of [0.75, 1, 1.5]) {
+    const m = scaledEdgeDockMetrics(scale);
+    const layout = edgeDockCellLayout(null, ['provider', 'provider'], m);
+    assert.ok((top + 23) * scale <= layout.tops[0], 'controls do not overlap the first cell');
+    for (const side of ['left', 'right']) {
+      const polygon = toPolygons(railCommands({ width: m.railWidth, height: layout.length,
+        shoulder: m.shoulder, radius: m.railRadius, side }))[0];
+      const contains = (x, y) => {
+        let inside = false;
+        for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+          const [xi, yi] = polygon[i], [xj, yj] = polygon[j];
+          if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+        }
+        return inside;
+      };
+      for (const x of [10, 54]) for (const y of [top + 1, top + 22]) {
+        assert.ok(contains(x * scale, y * scale), `${side} control corner ${x},${y} at ${scale}`);
+      }
+    }
+  }
+});
+
 test('stat readouts are shorter than rings and the layout compresses before overflowing', () => {
   const m = EDGE_DOCK_METRICS;
   const mixed = edgeDockCellLayout(workArea, ['stat', 'provider']);
   assert.deepEqual(mixed.heights, [m.statHeight, m.cellHeight]);
-  assert.equal(mixed.tops[1], m.shoulder + m.padding + m.statHeight + m.cellGap);
+  assert.equal(mixed.tops[1], m.shoulder + m.padding + m.controlHeight + m.statHeight + m.cellGap);
   const rail = edgeDockRailBounds({ workArea, side: 'right', offset: 0, cellKinds: ['stat', 'provider'] });
   assert.equal(edgeDockCellAt({ x: rail.x + 32, y: rail.y + mixed.tops[1] + 5 }, rail, 2), 1);
   const crowded = edgeDockCellLayout(workArea, Array.from({ length: 14 }, () => 'provider'));
@@ -1628,7 +1653,7 @@ test('an explicit empty cell list keeps the rail empty instead of reserving a ce
   assert.deepEqual(empty.kinds, []);
   assert.deepEqual(empty.tops, []);
   // Only the chrome above and below the cells remains.
-  assert.equal(empty.length, EDGE_DOCK_METRICS.shoulder * 2 + EDGE_DOCK_METRICS.padding * 2);
+  assert.equal(empty.length, EDGE_DOCK_METRICS.shoulder * 2 + EDGE_DOCK_METRICS.padding * 2 + EDGE_DOCK_METRICS.controlHeight);
   const rail = edgeDockRailBounds({ workArea, side: 'right', offset: 0, cellKinds: [] });
   assert.equal(rail.cells.kinds.length, 0);
   assert.equal(rail.height, empty.length);
@@ -1696,7 +1721,7 @@ test('bubble opens inward with its tail aimed at the cell, even when clamped', (
   const bubble = edgeDockBubbleBounds({ railBounds: rail, cellIndex: 1, height: 120, workArea, side: 'right' });
   assert.equal(bubble.width, m.bubbleWidth + m.bubbleTail);
   assert.equal(bubble.x + bubble.width + m.bubbleGap, rail.x);
-  const cellCenter = rail.y + m.shoulder + m.padding + m.cellHeight + m.cellGap + m.cellHeight / 2;
+  const cellCenter = rail.y + m.shoulder + m.padding + m.controlHeight + m.cellHeight + m.cellGap + m.cellHeight / 2;
   assert.equal(bubble.y + bubble.height / 2, cellCenter);
   assert.equal(bubble.y + bubble.tailY, cellCenter);
 
@@ -1707,7 +1732,7 @@ test('bubble opens inward with its tail aimed at the cell, even when clamped', (
   const tall = edgeDockBubbleBounds({ railBounds: top, cellIndex: 0, height: 600, workArea, side: 'left' });
   assert.equal(tall.x, top.x + top.width + m.bubbleGap);
   assert.equal(tall.y, workArea.y + m.screenMargin);
-  assert.equal(tall.y + tall.tailY, top.y + m.shoulder + m.padding + m.cellHeight / 2);
+  assert.equal(tall.y + tall.tailY, top.y + m.shoulder + m.padding + m.controlHeight + m.cellHeight / 2);
 
   const fitHeight = workArea.height - 2 * m.screenMargin;
   const fitted = edgeDockBubbleBounds({ railBounds: rail, cellIndex: 1, height: fitHeight, anchorHeight: 120, workArea, side: 'right' });
