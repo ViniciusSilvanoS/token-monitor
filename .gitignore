@@ -24,3 +24,10 @@ worker/.wrangler/
 worker/node_modules/
 worker/.dev.vars
 devlog/
+
+# Private security data
+/security/private/
+/security/reports/
+*.pfx
+*.p12
+*.dmp

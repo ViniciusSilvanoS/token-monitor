@@ -1,7 +1,7 @@
 {
   "name": "token-monitor",
   "productName": "Token Monitor",
-  "version": "0.110.0",
+  "version": "0.110.1",
   "description": "Live token & cost widget for Claude Code, Codex & Hermes — local-first, optional multi-device sync.",
   "main": "src/electron/launch.js",
   "scripts": {
@@ -39,7 +39,12 @@
     "lint": "eslint .",
     "verify": "npm run lint && npm run typecheck && npm test",
     "verify:plugins": "electron scripts/test-plugin-icons.cjs && electron scripts/test-plugin-trusted.cjs && electron scripts/test-plugin-trusted-runtime.cjs && electron scripts/test-plugin-trusted-app.cjs && electron scripts/test-plugin-trusted-surfaces.cjs && electron scripts/test-plugin-dashboard.cjs && electron scripts/test-plugin-dashboard.cjs --kit && electron scripts/test-plugin-dashboard.cjs --intelligence",
-    "typecheck": "tsc --project tsconfig.json"
+    "typecheck": "tsc --project tsconfig.json",
+    "security:quick": "node scripts/security/check.mjs quick",
+    "security:full": "node scripts/security/check.mjs full",
+    "security:build": "node scripts/security/check.mjs build",
+    "security:deps": "npm audit --omit=dev",
+    "release:personal": "node scripts/security/release-personal.mjs"
   },
   "build": {
     "beforePack": "scripts/build-windows-dock.js",
@@ -105,6 +110,10 @@
         {
           "from": "build/windows-dock/TokenMonitor.DockBackdrop.exe",
           "to": "windows-dock/TokenMonitor.DockBackdrop.exe"
+        },
+        {
+          "from": "build/windows-startup/TokenMonitor.StartupAgent.exe",
+          "to": "windows-startup/TokenMonitor.StartupAgent.exe"
         }
       ],
       "target": [

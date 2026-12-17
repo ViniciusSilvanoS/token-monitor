@@ -93,3 +93,7 @@ Never add an AI `Co-Authored-By` trailer. **Do** keep the genuine human `Co-auth
 ### Authoring GitHub content via `gh`
 
 Write PR/issue bodies and comments to a file and pass it, rather than inline heredocs: `gh issue comment --body-file <path>`, `gh api -X PATCH … -F body=@<path>`. Inline `--body "$(cat <<EOF … EOF)"` mangles backtick escaping and renders as a literal `` \` `` in GitHub markdown. Same spirit for prose: write paragraphs as continuous lines and let GitHub wrap them — don't hard-wrap at 80 columns.
+
+## Segurança do fork pessoal
+
+Consulte docs/security/fork-security.md ao alterar inicialização, credenciais, rede, plugins ou empacotamento. Preserve a liberdade de desenvolvimento. Verificações consultivas devem informar riscos e permitir mudanças legítimas. Revise a procedência de novos binários e proteja segredos. Evite comandos codificados na inicialização e alterações nas proteções do sistema. Execute testes proporcionais ao escopo.

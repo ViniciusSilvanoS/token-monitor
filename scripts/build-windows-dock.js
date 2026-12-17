@@ -42,9 +42,21 @@ function buildWindowsDock({ root = path.resolve(__dirname, '..') } = {}) {
 
 // electron-builder also invokes this for direct CLI builds; --prepackaged uses
 // the helper already present in the unpacked application.
+function buildWindowsStartup({ root = path.resolve(__dirname, '..') } = {}) {
+  const compiler = path.join(process.env.WINDIR || 'C:\\Windows', 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe');
+  const output = path.join(root, 'build', 'windows-startup', 'TokenMonitor.StartupAgent.exe');
+  fs.mkdirSync(path.dirname(output), { recursive: true });
+  execFileSync(compiler, ['/nologo', '/target:winexe', '/platform:x64', '/optimize+', '/out:' + output,
+    path.join(root, 'src', 'windows-startup', 'StartupAgent.cs')], { stdio: 'inherit', windowsHide: true });
+  return output;
+}
+
 async function beforePack(context) {
-  if (context.electronPlatformName === 'win32') buildWindowsDock({ root: context.packager.projectDir });
+  if (context.electronPlatformName === 'win32') {
+    buildWindowsDock({ root: context.packager.projectDir });
+    buildWindowsStartup({ root: context.packager.projectDir });
+  }
 }
 
 if (require.main === module) console.log(buildWindowsDock());
-module.exports = { buildWindowsDock, compileWindowsDock, default: beforePack };
+module.exports = { buildWindowsStartup, buildWindowsDock, compileWindowsDock, default: beforePack };

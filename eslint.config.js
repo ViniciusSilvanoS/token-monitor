@@ -26,7 +26,7 @@ module.exports = [
   },
 
   {
-    files: ['src/agent/**/*.mjs', 'scripts/update-model-intelligence.mjs'],
+    files: ['src/agent/**/*.mjs', 'scripts/update-model-intelligence.mjs', 'scripts/security/**/*.mjs'],
     languageOptions: { sourceType: 'module' },
   },
 

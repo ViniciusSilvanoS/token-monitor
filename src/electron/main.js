@@ -1729,7 +1729,11 @@ function normalizeCurrencyOverrides(value) {
 }
 
 function ensureCredentialStore() {
-  if (!credentialStore) credentialStore = new CredentialStore(app.getPath('userData'));
+  if (!credentialStore) {
+    credentialStore = process.platform === 'win32' && app.isPackaged
+      ? new (require('./windowsCredentialStore').WindowsCredentialStore)(app.getPath('userData'), require('electron').safeStorage)
+      : new CredentialStore(app.getPath('userData'));
+  }
   return credentialStore;
 }
 
@@ -2003,31 +2007,58 @@ function loginItemEnabledHere() {
 function currentLoginItemState() {
   if (!loginItemEnabledHere()) return false;
   if (process.platform === 'linux') return linuxAutostart.isAutostartEnabled();
-  try { return Boolean(app.getLoginItemSettings().openAtLogin); }
+  try {
+    if (process.platform === 'win32' && settings?.startupMode === 'ai') {
+      const agent = path.join(process.resourcesPath, 'windows-startup', 'TokenMonitor.StartupAgent.exe');
+      return Boolean(app.getLoginItemSettings({ path: agent, args: [process.execPath] }).openAtLogin);
+    }
+    return Boolean(app.getLoginItemSettings().openAtLogin);
+  }
   catch (_) { return false; }
 }
 
+function legacyStartupScript() {
+  const executable = process.execPath.replace(/'/g, "''");
+  const script = "$exe = '" + executable + "'; while ($true) { if (Get-Process -Name Claude,Codex,Code,'Code - Insiders' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle.ToInt64() -ne 0 } | Select-Object -First 1) { Start-Process -FilePath $exe -ArgumentList \"--start-in-tray\"; break }; Start-Sleep -Seconds 5 }";
+  return script;
+}
+
 function configureStartupMode(mode) {
-  if (process.platform !== 'win32') return;
+  if (process.platform !== 'win32' || !app.isPackaged) return;
   const startupLink = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup', 'Token Monitor Personal.lnk');
   try {
     if (fs.existsSync(startupLink)) {
-      const target = shell.readShortcutLink(startupLink).target;
-      if (path.resolve(target).toLowerCase() === path.resolve(process.execPath).toLowerCase()
-        || (path.basename(target).toLowerCase() === 'powershell.exe' && shell.readShortcutLink(startupLink).args.includes('EncodedCommand'))) {
-        fs.unlinkSync(startupLink);
-      }
+      const link = shell.readShortcutLink(startupLink);
+      const direct = path.resolve(link.target).toLowerCase() === path.resolve(process.execPath).toLowerCase();
+      const powershell = path.join(process.env.SystemRoot || 'C:/Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+      const encoded = /(?:^|\s)-EncodedCommand\s+([A-Za-z0-9+/=]+)\s*$/i.exec(link.args || '');
+      const ownedLegacy = path.resolve(link.target).toLowerCase() === path.resolve(powershell).toLowerCase()
+        && encoded && Buffer.from(encoded[1], 'base64').toString('utf16le') === legacyStartupScript();
+      if (direct || ownedLegacy) fs.unlinkSync(startupLink);
     }
-  } catch (error) { console.warn('[startup] Could not remove previous shortcut:', error.message); }
-  // Windows runs a lightweight PowerShell watcher for the on-demand mode.
-  const executable = process.execPath.replace(/'/g, "''");
-  const script = `$exe = '${executable}'; while ($true) { if (Get-Process -Name Claude,Codex,Code,'Code - Insiders' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle.ToInt64() -ne 0 } | Select-Object -First 1) { Start-Process -FilePath $exe -ArgumentList "--start-in-tray"; break }; Start-Sleep -Seconds 5 }`;
-  const encoded = Buffer.from(script, 'utf16le').toString('base64');
-  const watcher = path.join(process.env.SystemRoot || 'C:/Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-  app.setLoginItemSettings({ openAtLogin: false });
-  if (mode === 'login') app.setLoginItemSettings({ openAtLogin: true });
-  if (mode === 'ai') app.setLoginItemSettings({ openAtLogin: true, path: watcher,
-    args: ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', encoded] });
+  } catch (error) { console.warn('[startup] Could not inspect previous shortcut:', error.message); }
+  const name = personalDistribution ? 'Token Monitor Personal' : 'Token Monitor';
+  const agent = path.join(process.resourcesPath, 'windows-startup', 'TokenMonitor.StartupAgent.exe');
+  if (mode === 'ai' && !fs.existsSync(agent)) throw new Error('Windows startup agent is missing.');
+  app.setLoginItemSettings({ name, openAtLogin: false });
+  if (mode === 'login') app.setLoginItemSettings({ name, openAtLogin: true });
+  if (mode === 'ai') app.setLoginItemSettings({ name, openAtLogin: true, path: agent, args: [process.execPath] });
+}
+
+function migrateLegacyStartupMode() {
+  if (process.platform !== 'win32' || !app.isPackaged || settings?.startupMode !== 'ai') return;
+  const script = legacyStartupScript();
+  const legacy = {
+    path: path.join(process.env.SystemRoot || 'C:/Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+    args: ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')]
+  };
+  try {
+    if (!app.getLoginItemSettings(legacy).openAtLogin) return;
+    const agent = path.join(process.resourcesPath, 'windows-startup', 'TokenMonitor.StartupAgent.exe');
+    if (!fs.existsSync(agent)) return;
+    app.setLoginItemSettings({ ...legacy, openAtLogin: false });
+    configureStartupMode('ai');
+  } catch (error) { console.warn('[startup] Migration failed:', error.message); }
 }
 
 function applyLoginItem(startAtLogin) {
@@ -7296,6 +7327,11 @@ app.whenReady().then(() => {
     return;
   }
   ensureSettingsLoaded();
+  migrateLegacyStartupMode();
+  if (process.platform === 'win32' && app.isPackaged) {
+    try { ensureCredentialStore().migrateLegacy(); }
+    catch (error) { reportCredentialStorageError('could not migrate Windows credential protection', error); }
+  }
   powerMonitor.on('lock-screen', suspendScreenUi);
   powerMonitor.on('unlock-screen', resumeScreenUi);
   void sessionProxy.apply();
