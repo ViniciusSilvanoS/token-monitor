@@ -1621,20 +1621,34 @@ function renderRail(payload) {
     bindRailGestures(railNode);
   }
   let controls = contentLayer.querySelector('.edge-dock-controls');
-  if (!controls) {
+  if (!controls && typeof bridge.control === 'function') {
     controls = el('div', 'edge-dock-controls');
-    for (const [action, symbol, label] of [['pin', '⌖', 'Fixar ou desafixar Dock'], ['close', '×', 'Fechar Dock']]) {
+    for (const action of ['pin', 'close']) {
       const button = document.createElement('button');
-      button.textContent = symbol;
-      button.title = label;
-      button.setAttribute('aria-label', label);
+      button.type = 'button';
+      button.className = `edge-dock-control-${action}`;
+      const icon = el('span', `edge-dock-control-icon is-${action}`);
+      icon.setAttribute('aria-hidden', 'true');
+      button.append(icon);
       button.addEventListener('pointerdown', event => event.stopPropagation());
       button.addEventListener('click', event => { event.stopPropagation(); bridge.control(action); });
       controls.append(button);
     }
     contentLayer.append(controls);
   }
-  controls.classList.toggle('is-pinned', payload.always === true);
+  if (controls) {
+    const pinned = payload.pinned === true;
+    controls.classList.toggle('is-pinned', pinned);
+    const pin = controls.querySelector('.edge-dock-control-pin');
+    const close = controls.querySelector('.edge-dock-control-close');
+    const pinLabel = t(pinned ? 'settings.tools.unpinClient' : 'settings.tools.pinClient', { name: 'Dock' });
+    const closeLabel = t('subscriptions.summary.close');
+    pin.title = pinLabel;
+    pin.setAttribute('aria-label', pinLabel);
+    pin.setAttribute('aria-pressed', String(pinned));
+    close.title = closeLabel;
+    close.setAttribute('aria-label', closeLabel);
+  }
   const layout = payload.cellLayout || null;
   railNode.classList.toggle('is-compact', layout?.compact === true);
   const retainedPlugins = new Map([...railNode.children].filter(node => node.dataset.pluginRef).map(node => [node.dataset.cellId, node]));
