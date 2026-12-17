@@ -334,6 +334,7 @@ const {
   trayUsagePeriod
 } = require('./tray');
 const {
+  backgroundLaunchPreferences,
   macActivationPolicyMode,
   mainWindowCloseAction,
   popoverBlurMatchesPress,
@@ -1242,7 +1243,7 @@ function canStartInTray() {
 }
 
 function startMainWindow() {
-  if (canStartInTray() || (process.argv.includes('--start-in-tray') && shouldCreateTray(settings))) mainWindowHibernated = true;
+  if (canStartInTray() || process.argv?.includes('--start-in-tray')) mainWindowHibernated = true;
   else createWindow();
 }
 
@@ -2053,10 +2054,12 @@ function migrateLegacyStartupMode() {
     args: ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')]
   };
   try {
-    if (!app.getLoginItemSettings(legacy).openAtLogin) return;
+    const startupLink = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup', 'Token Monitor Personal.lnk');
+    const legacyLogin = app.getLoginItemSettings(legacy).openAtLogin;
+    if (!legacyLogin && !fs.existsSync(startupLink)) return;
     const agent = path.join(process.resourcesPath, 'windows-startup', 'TokenMonitor.StartupAgent.exe');
     if (!fs.existsSync(agent)) return;
-    app.setLoginItemSettings({ ...legacy, openAtLogin: false });
+    if (legacyLogin) app.setLoginItemSettings({ ...legacy, openAtLogin: false });
     configureStartupMode('ai');
   } catch (error) { console.warn('[startup] Migration failed:', error.message); }
 }
@@ -5199,7 +5202,13 @@ function ensureEdgeDockController() {
     // The same setting the widget's rate readout toggles, so both stay in step.
     onDockControl: (action) => {
       if (action === 'pin') setEdgeDockFromMenu({ edgeDockMode: settings.edgeDockMode === 'always' ? 'autoHide' : 'always' });
-      if (action === 'close') setEdgeDockFromMenu({ edgeDockEnabled: false });
+      if (action === 'close') {
+        if (!shouldCreateTray(settings)) {
+          settings.showTrayIcon = true;
+          ensureTray();
+        }
+        setEdgeDockFromMenu({ edgeDockEnabled: false });
+      }
     },
     onToggleRateMode: toggleDockRateMode,
     onPlacementChange: ({ side, offset, displayId, floatingX }, { allDisplays }) => {
@@ -7327,6 +7336,11 @@ app.whenReady().then(() => {
     return;
   }
   ensureSettingsLoaded();
+  const backgroundPreferences = backgroundLaunchPreferences(settings, process.argv.includes('--start-in-tray'));
+  if (backgroundPreferences.showTrayIcon) {
+    Object.assign(settings, backgroundPreferences);
+    saveSettings();
+  }
   migrateLegacyStartupMode();
   if (process.platform === 'win32' && app.isPackaged) {
     try { ensureCredentialStore().migrateLegacy(); }

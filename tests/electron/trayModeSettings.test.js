@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 
 const {
+  backgroundLaunchPreferences,
   macActivationPolicyMode,
   mainWindowCloseAction,
   normalizeTrayModeSettings,
@@ -13,6 +14,12 @@ const {
   skipTaskbarForSettings,
   trayToggleAction
 } = require('../../src/electron/trayModeSettings.mts');
+
+test('background launches retain a tray recovery surface', () => {
+  assert.deepEqual(backgroundLaunchPreferences({ showTrayIcon: false }, true), { showTrayIcon: true });
+  assert.deepEqual(backgroundLaunchPreferences({ showTrayIcon: false }, false), {});
+  assert.deepEqual(backgroundLaunchPreferences({ showTrayIcon: true }, true), {});
+});
 
 test('defaults to a visible tray icon without tray-only mode', () => {
   assert.deepEqual(normalizeTrayModeSettings({}), {
