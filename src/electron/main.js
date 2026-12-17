@@ -2009,6 +2009,16 @@ function currentLoginItemState() {
 
 function configureStartupMode(mode) {
   if (process.platform !== 'win32') return;
+  const startupLink = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup', 'Token Monitor Personal.lnk');
+  try {
+    if (fs.existsSync(startupLink)) {
+      const target = shell.readShortcutLink(startupLink).target;
+      if (path.resolve(target).toLowerCase() === path.resolve(process.execPath).toLowerCase()
+        || (path.basename(target).toLowerCase() === 'powershell.exe' && shell.readShortcutLink(startupLink).args.includes('EncodedCommand'))) {
+        fs.unlinkSync(startupLink);
+      }
+    }
+  } catch (error) { console.warn('[startup] Could not remove previous shortcut:', error.message); }
   // Windows runs a lightweight PowerShell watcher for the on-demand mode.
   const executable = process.execPath.replace(/'/g, "''");
   const script = `$exe = '${executable}'; while ($true) { if (Get-Process -Name Claude,Codex,Code,'Code - Insiders' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle.ToInt64() -ne 0 } | Select-Object -First 1) { Start-Process -FilePath $exe -ArgumentList "--start-in-tray"; break }; Start-Sleep -Seconds 5 }`;
