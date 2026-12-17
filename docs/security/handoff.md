@@ -20,3 +20,7 @@ O instalador de validação foi gerado localmente e não foi instalado. Os execu
 ## Desenvolvimento
 
 O proprietário pode modificar o fork livremente. As verificações locais informam riscos e a revisão de distribuição verifica os componentes empacotados. Preserve o remoto upstream e revise integrações conforme o risco.
+
+## Falhas herdadas
+
+Na preparação do PR, os testes de mainWindowHibernate, edgeDockResetMotion, notchExperimental, nativeTooltips e settingResets foram executados também no commit anterior bfc796de. Nesse baseline, 44 de 62 testes falharam. Investigar separadamente a divergência entre testes e interfaces herdadas. O alinhamento da versão do Worker foi corrigido neste PR.
