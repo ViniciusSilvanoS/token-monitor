@@ -1606,6 +1606,7 @@ root.addEventListener('animationend', (event) => {
 function renderRail(payload) {
   root.dataset.side = payload.side;
   root.classList.toggle('is-always', payload.always === true);
+  root.classList.toggle('is-rail-hovered', payload.hovered === true);
   // Stats arrive every few seconds and each one re-renders this surface, so the
   // slide belongs to the reveal rather than to every payload that follows it: the
   // count moves only on a real reveal, and this plays when it has moved on.
@@ -2845,6 +2846,11 @@ function scheduleSelfRepaint() {
     scheduleSelfRepaint();
   }, delay);
 }
+bridge.onRailHover?.(({ hovered }) => {
+  if (surface !== 'rail') return;
+  if (state.payload) state.payload.hovered = hovered === true;
+  root.classList.toggle('is-rail-hovered', hovered === true);
+});
 bridge.onVisibility?.((payload) => {
   const hidden = payload?.hidden === true;
   root.classList.toggle('is-surface-hidden', hidden);

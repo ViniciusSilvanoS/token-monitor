@@ -836,6 +836,7 @@ function createDisplayDock(deps, fixedDisplay) {
         focusCellId: bubbleCell !== null ? cells[bubbleCell]?.id || null : null,
         always: alwaysVisible(),
         pinned: normalizeEdgeDockMode(settings().edgeDockMode) === 'always',
+        hovered: pointerOnRail,
         // The renderer plays the entrance when this count moves on, so a push that
         // only repaints an already-visible rail does not replay it. It is a count
         // rather than `railVisible` because only the reveal renders: the page would
@@ -1697,6 +1698,9 @@ function createDisplayDock(deps, fixedDisplay) {
           cellIndex: revealed ? edgeDockCellAt(point, current.rail, cells.length, metrics()) : null
         };
         const enteredRail = input.inRail && !pointerOnRail;
+        if (input.inRail !== pointerOnRail && ready.rail) {
+          send('rail', 'edgeDock:railHover', { hovered: input.inRail });
+        }
         pointerOnRail = input.inRail;
         // Use the existing hover delay to prepare the card. A direct click
         // can also reach showBubble before the first poll.
