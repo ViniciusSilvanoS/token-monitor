@@ -60,6 +60,11 @@ html, body.edge-dock {
   pointer-events: none;
 }
 .edge-dock-shape-fill { fill: var(--glass); }
+/* Keep the Windows dock readable over bright desktop content. Native
+   backdrops remain behind this tint, including when system glass is enabled. */
+html.is-windows .edge-dock-shape-fill {
+  fill: rgba(var(--glass-rgb), max(var(--glass-alpha), 0.94));
+}
 .edge-dock-shape-line {
   fill: none;
   stroke: var(--line);
@@ -1226,19 +1231,12 @@ html.edge-dock-reduced-motion .edge-dock-root * {
 
 .edge-dock-controls {
   position: absolute;
-  top: 4px;
+  top: 6px;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
   gap: 2px;
   z-index: 5;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 120ms ease;
-}
-.edge-dock-root[data-surface="rail"]:hover .edge-dock-controls,
-.edge-dock-controls:focus-within {
-  opacity: 1;
   pointer-events: auto;
 }
 .edge-dock-controls button {
