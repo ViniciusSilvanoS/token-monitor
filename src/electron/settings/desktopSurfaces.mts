@@ -65,6 +65,7 @@ export function normalizeEdgeDockPreferences(current: DockInput, edits?: DockInp
   const chooseSide = allDisplays ? patch.edgeDockSide != null : patch.edgeDockSide !== undefined;
   return {
     edgeDockEnabled: parseBoolean(patch.edgeDockEnabled ?? current.edgeDockEnabled, false),
+    edgeDockFollowAiApps: parseBoolean(patch.edgeDockFollowAiApps ?? current.edgeDockFollowAiApps, false),
     edgeDockAllDisplays: allDisplays,
     edgeDockRefreshEnabled: parseBoolean(patch.edgeDockRefreshEnabled ?? current.edgeDockRefreshEnabled, false),
     edgeDockRunningIndicatorEnabled: parseBoolean(patch.edgeDockRunningIndicatorEnabled ?? current.edgeDockRunningIndicatorEnabled, true),

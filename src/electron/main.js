@@ -1242,7 +1242,7 @@ function canStartInTray() {
 }
 
 function startMainWindow() {
-  if (canStartInTray()) mainWindowHibernated = true;
+  if (canStartInTray() || (followsAiApps() && shouldCreateTray(settings))) mainWindowHibernated = true;
   else createWindow();
 }
 
@@ -5095,7 +5095,7 @@ function ensureEdgeDockController() {
     platform: process.platform,
     rendererDir: path.join(__dirname, 'renderer'),
     preloadPath: path.join(__dirname, 'edgeDock', 'preload.js'),
-    getSettings: () => settings,
+    getSettings: () => followsAiApps() ? { ...settings, edgeDockMode: 'always' } : settings,
     nativeGlass: () => nativeBlurEnabled(),
     getSystemColorScheme: () => nativeTheme.shouldUseDarkColors ? 'dark' : 'light',
     // The dock follows the widget's glass style unless it has its own; the
@@ -5162,6 +5162,43 @@ function ensureEdgeDockController() {
   return edgeDockController;
 }
 
+let aiAppsOpen = false;
+let aiAppPoll = null;
+let aiAppProbe = null;
+let aiAppMonitorStopped = false;
+
+function followsAiApps() {
+  return process.platform === 'win32' && settings?.edgeDockFollowAiApps === true && canUseEdgeDock(settings);
+}
+
+function syncAiAppMonitor() {
+  if (!followsAiApps() || aiAppMonitorStopped) {
+    clearTimeout(aiAppPoll);
+    aiAppPoll = null;
+    aiAppsOpen = false;
+    return;
+  }
+  if (aiAppPoll || aiAppProbe) return;
+  const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const command = "if (Get-Process -Name 'Claude','Codex','Code','Code - Insiders' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle.ToInt64() -ne 0 } | Select-Object -First 1) { 'open' } else { 'closed' }";
+  aiAppProbe = require('node:child_process').execFile(powershell,
+    ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', command],
+    { windowsHide: true, timeout: 4000 }, (error, stdout) => {
+      aiAppProbe = null;
+      if (!followsAiApps() || aiAppMonitorStopped) return;
+      aiAppPoll = setTimeout(() => {
+        aiAppPoll = null;
+        syncAiAppMonitor();
+      }, 4000);
+      const result = stdout.trim();
+      if (error || (result !== 'open' && result !== 'closed')) return;
+      const open = result === 'open';
+      if (open === aiAppsOpen) return;
+      aiAppsOpen = open;
+      syncDockSurfaces();
+    });
+}
+
 function syncDockSurfaces(rendererSettings) {
   dockAppearancePreview = null;
   if (!settings || screenUiSuspended) return;
@@ -5169,7 +5206,8 @@ function syncDockSurfaces(rendererSettings) {
   const visibleStats = stats ? electronPresentationStats(stats) : null;
   updateDesktopLiveRate(edgeDockHasCurrentManualStats() || latestStatsMatchCurrentSource() ? stats : null);
   const projectedAt = Date.now();
-  const dockEnabled = canUseEdgeDock(settings);
+  syncAiAppMonitor();
+  const dockEnabled = canUseEdgeDock(settings) && (!followsAiApps() || aiAppsOpen);
   const projection = visibleStats && (dockEnabled || canUseNotch()) ? createDockProjection(visibleStats) : null;
   const notch = syncNotch(rendererSettings, projection);
   let dockCells;
@@ -8534,6 +8572,9 @@ app.on('render-process-gone', (_event, contents, details) => {
 // then keep performQuit synchronous through to the exit. No preventDefault:
 // taking the quit over would cancel an OS-initiated logout or restart on macOS.
 app.on('before-quit', () => {
+  aiAppMonitorStopped = true;
+  clearTimeout(aiAppPoll);
+  aiAppProbe?.kill();
   quitRequested = true;
   cancelMainWindowHibernate();
   idleHeapCollector?.stop();
