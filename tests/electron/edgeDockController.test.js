@@ -202,6 +202,25 @@ function paintedCardBounds(win) {
   return frame ? { ...bounds, y: bounds.y + frame.y, height: frame.height } : bounds;
 }
 
+test('an idle detail window is released and reopened with the current cell', t => {
+  const advance = mockDockClock(t);
+  const fixture = createFixture();
+  t.after(() => fixture.controller.stop());
+  const rail = fixture.windowFor('rail');
+  const click = index => fixture.ipcMain.emit('edgeDock:click', { sender: rail.webContents }, { cellIndex: index });
+  click(0);
+  const card = fixture.windowFor('bubble');
+  fixture.ipcMain.emit('edgeDock:dismiss', { sender: card.webContents });
+  advance(59_999);
+  assert.equal(card.destroyed, false);
+  advance(2);
+  assert.equal(card.destroyed, true);
+  click(1);
+  const reopened = fixture.windowFor('bubble');
+  assert.notEqual(reopened, card);
+  assert.equal(sentPayload(reopened, 'bubble').cell.id, 'codex');
+});
+
 // Drive the controller's polling, intent grace and animation frames on one clock.
 function mockDockClock(t) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout', 'setInterval'], now: 0 });
