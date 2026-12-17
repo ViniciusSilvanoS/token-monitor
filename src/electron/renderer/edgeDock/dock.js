@@ -1603,8 +1603,13 @@ root.addEventListener('animationend', (event) => {
   if (event.animationName === 'edge-dock-rail-in') root.classList.remove('is-revealing');
 });
 
+function applyRailControlProgress(progress = 0) {
+  root.style.setProperty('--rail-control-progress', String(progress));
+}
+
 function renderRail(payload) {
   root.dataset.side = payload.side;
+  applyRailControlProgress(payload.controlProgress);
   root.classList.toggle('is-always', payload.always === true);
   root.classList.toggle('is-rail-hovered', payload.hovered === true);
   // Stats arrive every few seconds and each one re-renders this surface, so the
@@ -2850,6 +2855,19 @@ bridge.onRailHover?.(({ hovered }) => {
   if (surface !== 'rail') return;
   if (state.payload) state.payload.hovered = hovered === true;
   root.classList.toggle('is-rail-hovered', hovered === true);
+});
+bridge.onRailLayout?.(({ progress, cellLayout }) => {
+  if (surface !== 'rail' || !state.payload) return;
+  state.payload.controlProgress = progress;
+  state.payload.cellLayout = cellLayout;
+  applyRailControlProgress(progress);
+  if (!railNode || !cellLayout) return;
+  for (const node of railNode.children) {
+    const index = Number(node.dataset.index);
+    if (cellLayout.tops[index] === undefined) continue;
+    node.style.top = `${cellLayout.tops[index]}px`;
+    node.style.height = `${cellLayout.heights[index]}px`;
+  }
 });
 bridge.onVisibility?.((payload) => {
   const hidden = payload?.hidden === true;
