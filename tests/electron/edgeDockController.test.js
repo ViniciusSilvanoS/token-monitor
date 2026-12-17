@@ -142,6 +142,21 @@ function sentPayload(win, surface) {
   )).at(-1)?.payload;
 }
 
+test('rail controls reflect the saved pin mode and accept actions only from the rail', t => {
+  const actions = [];
+  const fixture = createFixture({ settings: { edgeDockMode: 'autoHide' }, onDockControl: action => actions.push(action) });
+  t.after(() => fixture.controller.stop());
+  const rail = fixture.windowFor('rail');
+  assert.equal(sentPayload(rail, 'rail').pinned, false);
+  fixture.settings.edgeDockMode = 'always';
+  fixture.controller.sync();
+  assert.equal(sentPayload(rail, 'rail').pinned, true);
+  fixture.ipcMain.emit('edgeDock:control', { sender: rail.webContents }, 'pin');
+  fixture.ipcMain.emit('edgeDock:control', { sender: rail.webContents }, 'close');
+  fixture.ipcMain.emit('edgeDock:control', { sender: rail.webContents }, 'invalid');
+  assert.deepEqual(actions, ['pin', 'close']);
+});
+
 function paintedCardBounds(win) {
   const shape = win.webContents.messages.filter(message => message.payload?.shape?.contentBounds).at(-1)?.payload.shape;
   const frame = shape?.contentBounds;
@@ -208,6 +223,7 @@ function createFixture(options = {}) {
     windowsBackdrop: options.windowsBackdrop,
     canRefreshLimits: options.canRefreshLimits,
     onRefreshLimits: options.onRefreshLimits,
+    onDockControl: options.onDockControl,
     onRefreshLimitAccount: options.onRefreshLimitAccount,
     readLimitHistory: options.readLimitHistory,
     rememberLimitHistoryWindow: options.rememberLimitHistoryWindow,

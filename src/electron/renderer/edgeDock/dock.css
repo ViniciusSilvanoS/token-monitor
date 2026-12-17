@@ -1224,6 +1224,55 @@ html.edge-dock-reduced-motion .edge-dock-root * {
 /* Like built-in readouts, rolling glyphs need room for their outgoing ink. */
 .edge-dock-plugin-cell .pv-compact-value[data-token-number-animation="roll"] { overflow: visible; }
 
-.edge-dock-controls { position: absolute; top: 0; right: 0; display: flex; z-index: 5; }
-.edge-dock-controls button { border: 0; background: var(--glass-bg, #252525); color: var(--text, white); font-size: 12px; cursor: pointer; padding: 1px 3px; }
-.edge-dock-controls.is-pinned button:first-child { color: var(--accent, #55c5d0); }
+.edge-dock-controls {
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 2px;
+  z-index: 5;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+.edge-dock-root[data-surface="rail"]:hover .edge-dock-controls,
+.edge-dock-controls:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+.edge-dock-controls button {
+  display: grid;
+  place-items: center;
+  width: 23px;
+  height: 23px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--glass-bg, #252525);
+  color: var(--text, white);
+  cursor: pointer;
+}
+.edge-dock-controls button:hover,
+.edge-dock-controls button:focus-visible { color: var(--accent, #55c5d0); }
+.edge-dock-control-icon { position: relative; width: 14px; height: 14px; }
+.edge-dock-control-icon.is-pin {
+  background: currentColor;
+  mask: url("../icons/actions/pin.svg") center / contain no-repeat;
+}
+.edge-dock-controls.is-pinned .edge-dock-control-pin { color: var(--accent, #55c5d0); }
+.edge-dock-control-icon.is-close::before,
+.edge-dock-control-icon.is-close::after,
+.edge-dock-controls.is-pinned .edge-dock-control-pin::after {
+  content: "";
+  position: absolute;
+  left: 1px;
+  top: 6px;
+  width: 12px;
+  height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+  transform: rotate(45deg);
+}
+.edge-dock-control-icon.is-close::after { transform: rotate(-45deg); }
+.edge-dock-controls.is-pinned .edge-dock-control-pin::after { left: 5px; top: 10px; }

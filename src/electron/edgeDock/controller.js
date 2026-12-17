@@ -835,6 +835,7 @@ function createDisplayDock(deps, fixedDisplay) {
         cells,
         focusCellId: bubbleCell !== null ? cells[bubbleCell]?.id || null : null,
         always: alwaysVisible(),
+        pinned: normalizeEdgeDockMode(settings().edgeDockMode) === 'always',
         // The renderer plays the entrance when this count moves on, so a push that
         // only repaints an already-visible rail does not replay it. It is a count
         // rather than `railVisible` because only the reveal renders: the page would
