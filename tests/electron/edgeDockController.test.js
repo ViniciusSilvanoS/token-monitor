@@ -301,7 +301,7 @@ test('a fixed rail loads its auxiliary pages on demand and keeps them across vis
   advance(1000);
   assert.deepEqual(loads(), [1, 0, 0]);
   assert.deepEqual(loaded, []);
-  const point = { x: rail.bounds.x + 30, y: rail.bounds.y + 45 };
+  const point = { x: rail.bounds.x + 30, y: rail.bounds.y + EDGE_DOCK_METRICS.controlHeight + 45 };
   screen.point = point;
   advance(80);
   assert.deepEqual(loads(), [1, 1, 1], 'start loading during hover intent');
@@ -329,7 +329,7 @@ test('a forwarded move warms the card only over the rail and cannot open it on i
   const move = () => ipcMain.emit('edgeDock:pointer', { sender: rail.webContents });
   move();
   assert.equal(bubble.loads, undefined);
-  screen.point = { x: rail.bounds.x + 30, y: rail.bounds.y + 45 };
+  screen.point = { x: rail.bounds.x + 30, y: rail.bounds.y + EDGE_DOCK_METRICS.controlHeight + 45 };
   move();
   move();
   assert.equal(bubble.loads, 1);
@@ -696,7 +696,7 @@ test('Windows group recovery keeps the painted refresh action above the rail and
   const rail = fixture.windowFor('rail');
   const bubble = fixture.windowFor('bubble');
   const peek = fixture.windowFor('peek');
-  fixture.screen.point = { x: rail.bounds.x + 30, y: rail.bounds.y + 45 };
+  fixture.screen.point = { x: rail.bounds.x + 30, y: rail.bounds.y + EDGE_DOCK_METRICS.controlHeight + 45 };
   t.mock.timers.tick(100);
   fixture.paintPeek();
   const ordinary = new FakeBrowserWindow({ width: 1200, height: 900 });
@@ -718,7 +718,7 @@ for (const platform of ['win32', 'darwin']) {
     const rail = fixture.windowFor('rail');
     const bubble = fixture.windowFor('bubble');
     const ordinary = new FakeBrowserWindow({ width: 1200, height: 900 });
-    const point = { x: rail.bounds.x + 30, y: rail.bounds.y + 45 };
+    const point = { x: rail.bounds.x + 30, y: rail.bounds.y + EDGE_DOCK_METRICS.controlHeight + 45 };
     const open = () => {
       fixture.ipcMain.emit('edgeDock:click', { sender: rail.webContents }, { cellIndex: 0 });
       fixture.ipcMain.emit('edgeDock:bubbleSize', { sender: bubble.webContents }, { cellId: 'claude', height: 180 });
@@ -763,7 +763,7 @@ test('auto-hide haptics distinguish the handle reveal from the first hovered ite
 
   fixture.screen.point = {
     x: rail.bounds.x + rail.bounds.width / 2,
-    y: rail.bounds.y + 40
+    y: rail.bounds.y + EDGE_DOCK_METRICS.controlHeight + 40
   };
   await new Promise((resolve) => setTimeout(resolve, 105));
   assert.deepEqual(fixture.haptics, ['generic', 'alignment']);
@@ -787,21 +787,21 @@ test('rail haptics once whenever the pointer enters an item', async (t) => {
   const rail = fixture.windowFor('rail');
   const centerX = rail.bounds.x + rail.bounds.width / 2;
 
-  fixture.screen.point = { x: centerX, y: rail.bounds.y + 40 };
+  fixture.screen.point = { x: centerX, y: rail.bounds.y + EDGE_DOCK_METRICS.controlHeight + 40 };
   await new Promise((resolve) => setTimeout(resolve, 105));
   assert.deepEqual(fixture.haptics, ['alignment']);
   assert.deepEqual(fixture.hapticCalls, [{ pattern: 'alignment', performanceTime: 'now' }]);
 
-  fixture.screen.point = { x: centerX, y: rail.bounds.y + 112 };
+  fixture.screen.point = { x: centerX, y: rail.bounds.y + EDGE_DOCK_METRICS.controlHeight + 112 };
   await new Promise((resolve) => setTimeout(resolve, 55));
   assert.deepEqual(fixture.haptics, ['alignment', 'alignment']);
 
   await new Promise((resolve) => setTimeout(resolve, 55));
   assert.deepEqual(fixture.haptics, ['alignment', 'alignment']);
 
-  fixture.screen.point = { x: rail.bounds.x - 20, y: rail.bounds.y + 40 };
+  fixture.screen.point = { x: rail.bounds.x - 20, y: rail.bounds.y + EDGE_DOCK_METRICS.controlHeight + 40 };
   await new Promise((resolve) => setTimeout(resolve, 55));
-  fixture.screen.point = { x: centerX, y: rail.bounds.y + 40 };
+  fixture.screen.point = { x: centerX, y: rail.bounds.y + EDGE_DOCK_METRICS.controlHeight + 40 };
   await new Promise((resolve) => setTimeout(resolve, 55));
   assert.deepEqual(fixture.haptics, ['alignment', 'alignment', 'alignment']);
 });
@@ -812,7 +812,7 @@ test('structural updates only haptic when the item under the pointer changes', a
   const rail = fixture.windowFor('rail');
   fixture.screen.point = {
     x: rail.bounds.x + rail.bounds.width / 2,
-    y: rail.bounds.y + 40
+    y: rail.bounds.y + EDGE_DOCK_METRICS.controlHeight + 40
   };
 
   await new Promise((resolve) => setTimeout(resolve, 105));
@@ -2580,8 +2580,9 @@ for (const side of ['left', 'right']) {
     fixture.screen.point = { x: rail.bounds.x + 32, y: rail.bounds.y + 20 };
     await new Promise((resolve) => setTimeout(resolve, 105));
     fixture.paintPeek();
-    fixture.ipcMain.emit('edgeDock:click', { sender: rail.webContents }, { cellIndex: 11 });
-    fixture.ipcMain.emit('edgeDock:bubbleSize', { sender: bubble.webContents }, { cellId: 'provider-11', height: 180 });
+    // The last fully visible cell is above the clipped end of the rail.
+    fixture.ipcMain.emit('edgeDock:click', { sender: rail.webContents }, { cellIndex: 10 });
+    fixture.ipcMain.emit('edgeDock:bubbleSize', { sender: bubble.webContents }, { cellId: 'provider-10', height: 180 });
     assert.equal(bubble.ignoreMouse, false);
     assert.equal(peek.bounds.x + peek.bounds.width / 2, rail.bounds.x + rail.bounds.width / 2,
       'the button stays in the original rail column even for a full-height rail');
@@ -2597,8 +2598,8 @@ for (const side of ['left', 'right']) {
     // Returning to the same bottom cell must reopen its card through hover.
     fixture.screen.point = { x: rail.bounds.x + 32, y: rail.bounds.y + rail.bounds.height - 35 };
     await new Promise((resolve) => setTimeout(resolve, 350));
-    assert.equal(sentPayload(rail, 'rail').focusCellId, 'provider-11');
-    fixture.ipcMain.emit('edgeDock:bubbleSize', { sender: bubble.webContents }, { cellId: 'provider-11', height: 180 });
+    assert.equal(sentPayload(rail, 'rail').focusCellId, 'provider-10');
+    fixture.ipcMain.emit('edgeDock:bubbleSize', { sender: bubble.webContents }, { cellId: 'provider-10', height: 180 });
     assert.equal(bubble.ignoreMouse, false);
   });
 }
@@ -2688,7 +2689,7 @@ for (const { platform, enabled, expected } of [
     assert.equal((await first).ok, false);
     assert.equal((await duplicate).ok, false);
     assert.deepEqual(fixture.hapticCalls, expected, 'failure does not trigger more feedback');
-    fixture.screen.point = { x: rail.bounds.x + 32, y: rail.bounds.y + 40 };
+    fixture.screen.point = { x: rail.bounds.x + 32, y: rail.bounds.y + EDGE_DOCK_METRICS.controlHeight + 40 };
     await new Promise((resolve) => setTimeout(resolve, 105));
     assert.deepEqual(fixture.hapticCalls, [...expected, ...expected], 'returning to a readout gets its own hover feedback');
     fixture.screen.point = { x: peek.bounds.x + 16, y: peek.bounds.y + 16 };
@@ -2755,7 +2756,7 @@ for (const mode of ['always', 'alwaysExceptFullScreen']) {
       }
       const peek = fixture.windowFor('peek');
       const rail = fixture.windowFor('rail');
-      fixture.screen.point = { x: rail.bounds.x + 32, y: rail.bounds.y + 40 };
+      fixture.screen.point = { x: rail.bounds.x + 32, y: rail.bounds.y + EDGE_DOCK_METRICS.controlHeight + 40 };
       advance(105);
       fixture.paintPeek();
       const request = fixture.ipcMain.handlers.get('edgeDock:refreshLimits')({ sender: peek.webContents });
@@ -2793,7 +2794,7 @@ test('busy visibility yields to dragging and removing the action', async (t) => 
   t.after(() => fixture.controller.stop());
   const peek = fixture.windowFor('peek');
   const rail = fixture.windowFor('rail');
-  fixture.screen.point = { x: rail.bounds.x + 32, y: rail.bounds.y + 40 };
+  fixture.screen.point = { x: rail.bounds.x + 32, y: rail.bounds.y + EDGE_DOCK_METRICS.controlHeight + 40 };
   advance(105);
   fixture.paintPeek();
   const request = fixture.ipcMain.handlers.get('edgeDock:refreshLimits')({ sender: peek.webContents });
@@ -2829,7 +2830,7 @@ for (const rebuild of ['material', 'restart']) {
     t.after(() => fixture.controller.stop());
     let peek = fixture.windowFor('peek');
     let rail = fixture.windowFor('rail');
-    fixture.screen.point = { x: rail.bounds.x + 32, y: rail.bounds.y + 40 };
+    fixture.screen.point = { x: rail.bounds.x + 32, y: rail.bounds.y + EDGE_DOCK_METRICS.controlHeight + 40 };
     advance(105);
     fixture.paintPeek();
     const handler = fixture.ipcMain.handlers.get('edgeDock:refreshLimits');
@@ -2843,7 +2844,7 @@ for (const rebuild of ['material', 'restart']) {
     peek = fixture.windowFor('peek');
     rail = fixture.windowFor('rail');
     assert.notEqual(peek, oldPeek);
-    fixture.screen.point = { x: rail.bounds.x + 32, y: rail.bounds.y + 40 };
+    fixture.screen.point = { x: rail.bounds.x + 32, y: rail.bounds.y + EDGE_DOCK_METRICS.controlHeight + 40 };
     advance(105);
     fixture.paintPeek();
     const joined = handler({ sender: peek.webContents });
