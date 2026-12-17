@@ -1613,7 +1613,8 @@ test('the leave corridor is only the gap between card and rail, not their boundi
 
 test('pin and close controls fit inside the rail silhouette above the first cell', () => {
   const css = readRendererFile(path.join('edgeDock', 'dock.css'));
-  const top = Number(css.match(/\.edge-dock-controls\s*\{[\s\S]*?top:\s*(\d+)px/)[1]);
+  const position = css.match(/\.edge-dock-controls\s*\{[\s\S]*?top:\s*calc\((\d+)px\s*\+\s*(\d+)px/);
+  const top = Number(position[1]) + Number(position[2]);
   for (const scale of [0.75, 1, 1.5]) {
     const m = scaledEdgeDockMetrics(scale);
     const layout = edgeDockCellLayout(null, ['provider', 'provider'], m);

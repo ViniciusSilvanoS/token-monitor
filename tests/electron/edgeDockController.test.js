@@ -177,6 +177,24 @@ test('rail hover reports entry and exit without changing the pinned mode', async
   assert.equal(fixture.settings.edgeDockMode, 'always');
 });
 
+test('rail controls animate and reverse from their current position', t => {
+  const advance = mockDockClock(t);
+  const fixture = createFixture({ prefersReducedMotion: () => false });
+  t.after(() => fixture.controller.stop());
+  const rail = fixture.windowFor('rail');
+  const progress = () => rail.webContents.messages.filter(message => message.channel === 'edgeDock:railLayout')
+    .map(message => message.payload.progress);
+  const resting = rail.getBounds();
+  fixture.screen.point = { x: rail.bounds.x + 32, y: rail.bounds.y + 45 };
+  for (let i = 0; i < 100 && !progress().some(value => value > 0 && value < 1); i++) advance(16);
+  const partial = progress().at(-1);
+  assert.ok(partial > 0 && partial < 1);
+  fixture.screen.point = { x: 100, y: 100 };
+  advance(1000);
+  assert.equal(progress().at(-1), 0);
+  assert.deepEqual(rail.getBounds(), resting);
+});
+
 function paintedCardBounds(win) {
   const shape = win.webContents.messages.filter(message => message.payload?.shape?.contentBounds).at(-1)?.payload.shape;
   const frame = shape?.contentBounds;

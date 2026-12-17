@@ -1233,19 +1233,17 @@ html.edge-dock-reduced-motion .edge-dock-root * {
   position: absolute;
   /* Start inside the rail body, below the 28px shoulder. The main process
      reserves controlHeight in edgeDockCellLayout before the first cell. */
-  top: 34px;
+  top: calc(6px + 28px * var(--rail-control-progress, 0));
   left: 50%;
   transform: translateX(-50%);
   display: flex;
   gap: 2px;
   z-index: 5;
-  opacity: 0;
+  opacity: var(--rail-control-progress, 0);
   pointer-events: none;
-  transition: opacity 120ms ease;
 }
 .edge-dock-root.is-rail-hovered .edge-dock-controls,
 .edge-dock-controls:has(button:focus-visible) {
-  opacity: 1;
   pointer-events: auto;
 }
 .edge-dock-controls button {

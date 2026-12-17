@@ -320,6 +320,8 @@ function createDisplayDock(deps, fixedDisplay) {
   let bubbleReveal = 0;
   let railVisible = false;
   let pointerOnRail = false;
+  let railControlProgress = 0;
+  let railControlTimer = null;
   const refreshHapticTarget = Symbol('refresh');
   let hapticTarget = null;
   // How many times the rail has been revealed, as an event the page can key the
@@ -526,13 +528,14 @@ function createDisplayDock(deps, fixedDisplay) {
     // work area when there is insufficient room above it.
     const restingRail = edgeDockRailBounds({ workArea, side: dockSide, offset, floatingX,
       cellKinds: cellKinds(), metrics: { ...m, controlHeight: 0 } });
-    const rail = pointerOnRail
-      ? edgeDockRailBounds({ workArea, side: dockSide, offset, floatingX, cellKinds: cellKinds(), metrics: m })
+    const controlHeight = Math.round(m.controlHeight * railControlProgress);
+    const rail = controlHeight
+      ? edgeDockRailBounds({ workArea, side: dockSide, offset, floatingX, cellKinds: cellKinds(), metrics: { ...m, controlHeight } })
       : restingRail;
-    if (pointerOnRail) {
+    if (controlHeight) {
       const minY = workArea.y + m.screenMargin;
       const maxY = workArea.y + workArea.height - rail.height - m.screenMargin;
-      rail.y = Math.round(Math.max(minY, Math.min(maxY, restingRail.y - m.controlHeight)));
+      rail.y = Math.round(Math.max(minY, Math.min(maxY, restingRail.y - controlHeight)));
     }
     const side = floatingX === null ? dockSide : rail.x + rail.width / 2 < workArea.x + workArea.width / 2 ? 'left' : 'right';
     const cardSpace = side === 'left' ? workArea.x + workArea.width - rail.x - rail.width : rail.x - workArea.x;
@@ -849,6 +852,7 @@ function createDisplayDock(deps, fixedDisplay) {
         always: alwaysVisible(),
         pinned: normalizeEdgeDockMode(settings().edgeDockMode) === 'always',
         hovered: pointerOnRail,
+        controlProgress: railControlProgress,
         // The renderer plays the entrance when this count moves on, so a push that
         // only repaints an already-visible rail does not replay it. It is a count
         // rather than `railVisible` because only the reveal renders: the page would
@@ -1055,6 +1059,9 @@ function createDisplayDock(deps, fixedDisplay) {
   }
 
   function destroyWindows() {
+    clearInterval(railControlTimer);
+    railControlTimer = null;
+    railControlProgress = 0;
     spendTooltip.close();
     cancelBubbleMotion();
     bubbleFrame = null;
@@ -1468,6 +1475,31 @@ function createDisplayDock(deps, fixedDisplay) {
     return current.displayId;
   }
 
+  function animateRailControls(visible) {
+    clearInterval(railControlTimer);
+    railControlTimer = null;
+    const from = railControlProgress;
+    const to = visible ? 1 : 0;
+    const started = Date.now();
+    const duration = 220 * Math.abs(to - from);
+    const frame = () => {
+      const elapsed = prefersReducedMotion() || !duration ? 1 : Math.min(1, (Date.now() - started) / duration);
+      const eased = elapsed * elapsed * (3 - 2 * elapsed);
+      railControlProgress = from + (to - from) * eased;
+      const current = layout();
+      positionRail(current);
+      if (ready.rail && current) send('rail', 'edgeDock:railLayout', {
+        progress: railControlProgress, cellLayout: pageCellLayout(current.rail.cells)
+      });
+      if (elapsed === 1) {
+        clearInterval(railControlTimer);
+        railControlTimer = null;
+      }
+    };
+    if (prefersReducedMotion() || !duration) frame();
+    else railControlTimer = setInterval(frame, FADE_STEP_MS);
+  }
+
   function revealRail(withHaptic = false) {
     const rail = windows.rail;
     if (!alive(rail)) return;
@@ -1714,7 +1746,7 @@ function createDisplayDock(deps, fixedDisplay) {
         if (hoverRail !== pointerOnRail) {
           pointerOnRail = hoverRail;
           if (ready.rail) send('rail', 'edgeDock:railHover', { hovered: pointerOnRail });
-          positionRail();
+          animateRailControls(pointerOnRail);
           render('rail');
         }
         // Use the existing hover delay to prepare the card. A direct click
@@ -1780,7 +1812,7 @@ function createDisplayDock(deps, fixedDisplay) {
       grabOffsetX: drag.grabOffsetX * scale,
       grabOffsetY: drag.grabOffsetY * scale,
       cellKinds: cellKinds(),
-      metrics: { ...scaledEdgeDockMetrics(scale), controlHeight: pointerOnRail ? scaledEdgeDockMetrics(scale).controlHeight : 0 }
+      metrics: { ...scaledEdgeDockMetrics(scale), controlHeight: Math.round(scaledEdgeDockMetrics(scale).controlHeight * railControlProgress) }
     });
     if (!next) return;
     next.displayId = normalizeEdgeDockDisplayId(targetDisplay?.id);
