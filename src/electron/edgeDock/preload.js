@@ -73,6 +73,11 @@ contextBridge.exposeInMainWorld('tokenMonitorEdgeDock', {
     ipcRenderer.on('edgeDock:visibility', listener);
     return () => ipcRenderer.removeListener('edgeDock:visibility', listener);
   },
+  onRailHover: (callback) => {
+    const listener = (_event, payload) => { try { callback(payload); } catch (_) {} };
+    ipcRenderer.on('edgeDock:railHover', listener);
+    return () => ipcRenderer.removeListener('edgeDock:railHover', listener);
+  },
   // Plugin cells: which views this window shows, and their resolved content.
   setPluginDemand: (refs) => ipcRenderer.send('edgeDock:pluginDemand', { refs }),
   onPluginViews: (callback) => {

@@ -157,6 +157,21 @@ test('rail controls reflect the saved pin mode and accept actions only from the 
   assert.deepEqual(actions, ['pin', 'close']);
 });
 
+test('rail hover reports entry and exit without changing the pinned mode', async t => {
+  const fixture = createFixture({ settings: { edgeDockMode: 'always' } });
+  t.after(() => fixture.controller.stop());
+  const rail = fixture.windowFor('rail');
+  const hover = () => rail.webContents.messages.filter(message => message.channel === 'edgeDock:railHover')
+    .map(message => message.payload.hovered);
+  fixture.screen.point = { x: rail.bounds.x + rail.bounds.width / 2, y: rail.bounds.y + 45 };
+  await new Promise(resolve => setTimeout(resolve, 120));
+  assert.equal(hover().at(-1), true);
+  fixture.screen.point = { x: 100, y: 100 };
+  await new Promise(resolve => setTimeout(resolve, 120));
+  assert.equal(hover().at(-1), false);
+  assert.equal(fixture.settings.edgeDockMode, 'always');
+});
+
 function paintedCardBounds(win) {
   const shape = win.webContents.messages.filter(message => message.payload?.shape?.contentBounds).at(-1)?.payload.shape;
   const frame = shape?.contentBounds;

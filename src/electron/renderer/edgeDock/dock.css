@@ -1239,6 +1239,13 @@ html.edge-dock-reduced-motion .edge-dock-root * {
   display: flex;
   gap: 2px;
   z-index: 5;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+.edge-dock-root.is-rail-hovered .edge-dock-controls,
+.edge-dock-controls:has(button:focus-visible) {
+  opacity: 1;
   pointer-events: auto;
 }
 .edge-dock-controls button {
