@@ -303,6 +303,9 @@ function createDisplayDock(deps, fixedDisplay) {
   let running = false;
   let pollTimer = null;
   let cells = [];
+  let kinds = [];
+  let layoutCache = null;
+  let bubbleIdleTimer = null;
   let appearance = {};
   let builtGlass = null;
   let builtMaterial = null;
@@ -429,8 +432,7 @@ function createDisplayDock(deps, fixedDisplay) {
   }
 
   function cellKinds() {
-    // Plugin cells take a stat-sized slot: a label over one compact reading.
-    return cells.map((cell) => (cell.kind === 'stat' || cell.kind === 'plugin' ? 'stat' : 'provider'));
+    return kinds;
   }
 
   function placement() {
@@ -469,7 +471,7 @@ function createDisplayDock(deps, fixedDisplay) {
   // Lengths that cross between the two (card heights, the drag's grab offset)
   // are kept in page units and converted at the window's edge. The size is the
   // one asked for, or the largest that fits the display (edgeDockFittingScale).
-  let scaled = { key: '', scale: 1, metrics: EDGE_DOCK_METRICS };
+  let scaled = { scale: 1, metrics: EDGE_DOCK_METRICS };
   // A size still being dragged on the Settings slider, shown but not yet saved.
   let previewScale = null;
   let previewBubbleScale = null;
@@ -477,14 +479,12 @@ function createDisplayDock(deps, fixedDisplay) {
     return previewScale ?? edgeDockScale(settings());
   }
 
-  function dockScale() {
+  function dockScale(workArea = display()?.workArea || null) {
     const requested = requestedScale();
-    const workArea = display()?.workArea || null;
-    const kinds = cellKinds();
-    const key = `${requested}:${workArea?.height ?? ''}:${kinds.join(',')}`;
-    if (key !== scaled.key) {
+    if (requested !== scaled.requested || workArea?.height !== scaled.workHeight || kinds !== scaled.kinds) {
       const scale = edgeDockFittingScale({ workArea, cellKinds: kinds, scale: requested });
-      scaled = { key, scale, metrics: scale === scaled.scale ? scaled.metrics : scaledEdgeDockMetrics(scale) };
+      scaled = { requested, workHeight: workArea?.height, kinds, scale,
+        metrics: scale === scaled.scale ? scaled.metrics : scaledEdgeDockMetrics(scale) };
     }
     return scaled.scale;
   }
@@ -522,13 +522,21 @@ function createDisplayDock(deps, fixedDisplay) {
     if (!current) return null;
     const { side: dockSide, offset, floatingX } = placement();
     const workArea = current.workArea;
-    const m = metrics();
+    const scale = dockScale(workArea);
+    const m = scaled.metrics;
+    const bmScale = previewBubbleScale ?? edgeDockBubbleScale(settings(), scale);
+    const historyAnchor = bubblePlaced?.cellId === cells[bubbleCell]?.id ? bubblePlaced?.historyAnchor : undefined;
+    const controlHeight = Math.round(m.controlHeight * railControlProgress);
+    const { x, y, width, height: workHeight } = workArea;
+    const bounds = current.bounds;
+    const key = [current.id, x, y, width, workHeight, bounds?.x, bounds?.y, bounds?.width, bounds?.height,
+      dockSide, offset, floatingX, scale, bmScale, controlHeight, handleGrowth, bubbleCell, bubbleHeight, historyAnchor].join('|');
+    if (layoutCache?.key === key && layoutCache.kinds === kinds && layoutCache.peekStatus === peekStatus) return layoutCache.value;
     // Keep the cells stationary when the hover toolbar opens above them.
     // The resting rail has no toolbar space; clamp the expanded rail to the
     // work area when there is insufficient room above it.
     const restingRail = edgeDockRailBounds({ workArea, side: dockSide, offset, floatingX,
       cellKinds: cellKinds(), metrics: { ...m, controlHeight: 0 } });
-    const controlHeight = Math.round(m.controlHeight * railControlProgress);
     const rail = controlHeight
       ? edgeDockRailBounds({ workArea, side: dockSide, offset, floatingX, cellKinds: cellKinds(), metrics: { ...m, controlHeight } })
       : restingRail;
@@ -539,7 +547,7 @@ function createDisplayDock(deps, fixedDisplay) {
     }
     const side = floatingX === null ? dockSide : rail.x + rail.width / 2 < workArea.x + workArea.width / 2 ? 'left' : 'right';
     const cardSpace = side === 'left' ? workArea.x + workArea.width - rail.x - rail.width : rail.x - workArea.x;
-    const bm = bubbleMetrics();
+    const bm = scaledEdgeDockMetrics(bmScale);
     const bubbleWidth = Math.min(bm.bubbleWidth, cardSpace - bm.bubbleGap - bm.bubbleTail - bm.screenMargin);
     const hm = handleMetrics();
     const peek = edgeDockPeekBounds({ workArea, side, railBounds: rail, metrics: hm });
@@ -551,15 +559,16 @@ function createDisplayDock(deps, fixedDisplay) {
     const trigger = edgeDockTriggerBounds({ workArea, displayBounds: current.bounds, side, railBounds: rail, metrics: m });
     const overshoot = edgeDockOvershootBounds({ side, triggerBounds: trigger, metrics: m });
     const zones = edgeDockHandleZones({ side, peekBounds: peek, metrics: m });
-    const height = Math.round(Math.min(bubbleHeight, maxCardHeight() ?? Infinity) * bubbleScale());
-    const historyAnchor = bubblePlaced?.cellId === cells[bubbleCell]?.id ? bubblePlaced?.historyAnchor : undefined;
+    const height = Math.round(Math.min(bubbleHeight, Math.floor((workHeight - EDGE_DOCK_METRICS.screenMargin * 2) / bmScale)) * bmScale);
     const bubble = bubbleCell !== null
       ? edgeDockBubbleBounds({ railBounds: rail, cellIndex: bubbleCell, height,
-        anchorHeight: historyAnchor === undefined ? height : Math.round(historyAnchor * bubbleScale()),
+        anchorHeight: historyAnchor === undefined ? height : Math.round(historyAnchor * bmScale),
         workArea, side, metrics: { ...bm, bubbleWidth } })
       : null;
     const refresh = edgeDockRefreshBounds({ workArea, displayBounds: current.bounds, railBounds: rail, metrics: m });
-    return { displayId: current.id, side, workArea, rail, peek, handle, restingHandle, trigger: floatingX === null ? trigger : null, overshoot: floatingX === null ? overshoot : null, wake: floatingX === null ? zones?.wake || null : null, approach: floatingX === null ? zones?.approach || null : null, bubble, bubbleWidth, refresh };
+    const value = { displayId: current.id, side, workArea, rail, peek, handle, restingHandle, trigger: floatingX === null ? trigger : null, overshoot: floatingX === null ? overshoot : null, wake: floatingX === null ? zones?.wake || null : null, approach: floatingX === null ? zones?.approach || null : null, bubble, bubbleWidth, refresh };
+    layoutCache = { key, kinds, peekStatus, value };
+    return value;
   }
 
   function alive(win) {
@@ -1003,9 +1012,14 @@ function createDisplayDock(deps, fixedDisplay) {
   // document on first use. The existing ready handshake sends the latest
   // state even when the pointer moves to another cell during navigation.
   function loadSurfacePage(surface) {
+    if (surface === 'bubble' && !alive(windows.bubble) && running) {
+      windows.bubble = createSurface('bubble', builtMaterial);
+      setVisible('bubble', false, 0);
+    }
     const win = windows[surface];
     if (!alive(win) || requestedPages.has(win)) return;
     requestedPages.add(win);
+    if (surface === 'bubble') releaseIdleBubble();
     win.loadFile(path.join(rendererDir, 'edgeDock', 'index.html'), { query: { surface, platform } })
       .catch((error) => {
         requestedPages.delete(win);
@@ -1059,6 +1073,8 @@ function createDisplayDock(deps, fixedDisplay) {
   }
 
   function destroyWindows() {
+    clearTimeout(bubbleIdleTimer);
+    bubbleIdleTimer = null;
     clearInterval(railControlTimer);
     railControlTimer = null;
     railControlProgress = 0;
@@ -1259,7 +1275,7 @@ function createDisplayDock(deps, fixedDisplay) {
         syncPeekPointer();
       }
     }
-    if (surface === 'rail' && (railMotion || railUnfurl) || surface === 'bubble' && bubbleMotion) {
+    if (surface === 'rail' && (railMotion || railUnfurl || railControlTimer !== null) || surface === 'bubble' && bubbleMotion) {
       // Geometry frames must not rebuild card content or remeasure plugins.
       lastSent[surface] = '';
       send(surface, 'edgeDock:shapeFrame', { shape: shapes[surface], side });
@@ -1347,13 +1363,14 @@ function createDisplayDock(deps, fixedDisplay) {
     const materialKey = !glass ? 'none'
       : platform === 'win32' ? (windowsBackdrop ? 'win-host' : 'none')
         : platform === 'darwin' ? (liquidGlass() && createGlass ? 'mac-glass' : 'mac') : 'none';
-    const windowsAlive = SURFACES.every((surface) => alive(windows[surface]));
+    const windowsAlive = alive(windows.rail) && alive(windows.peek);
     if (builtMaterial === materialKey && windowsAlive) return;
     if (platform === 'win32' && windowsAlive) {
       builtMaterial = materialKey;
       builtGlass = materialKey !== 'none';
       for (const surface of SURFACES) {
         const win = windows[surface];
+        if (!alive(win)) continue;
         if (materialKey === 'win-host') attachWindowsBackdrop(surface, win);
         else {
           backdrops.get(win)?.dispose();
@@ -1554,6 +1571,8 @@ function createDisplayDock(deps, fixedDisplay) {
   }
 
   function showBubble(cellIndex) {
+    clearTimeout(bubbleIdleTimer);
+    bubbleIdleTimer = null;
     if (bubbleCell !== cellIndex) spendTooltip.close();
     if (!bubbleVisible) {
       bubbleReveal += 1;
@@ -1596,11 +1615,32 @@ function createDisplayDock(deps, fixedDisplay) {
     const bubble = windows.bubble;
     const hadCell = bubbleCell !== null;
     bubbleCell = null;
+    releaseIdleBubble();
     if (bubblePlaced?.historyAnchor !== undefined) bubblePlaced = null;
     if (hadCell) render('rail');
     if (!alive(bubble) || !bubbleVisible) return;
     bubbleVisible = false;
     setVisible('bubble', false, FADE_OUT_MS);
+  }
+
+  function releaseIdleBubble() {
+    const bubble = windows.bubble;
+    if (bubbleIdleTimer !== null || bubbleCell !== null || !alive(bubble) || !requestedPages.has(bubble)) return;
+    // Retain the card across quick visits. The next pointer entry preloads it
+    // again after a longer idle period.
+    bubbleIdleTimer = setTimeout(() => {
+      bubbleIdleTimer = null;
+      if (bubbleCell !== null || bubbleVisible || windows.bubble !== bubble) return;
+      bubblePlaced = null;
+      bubbleFrame = null;
+      bubbleHeight = 0;
+      bubbleShapeFailed = false;
+      shapes.bubble = null;
+      placed.bubble = null;
+      nativeMaterial.bubble = false;
+      bubble.destroy();
+    }, 60_000);
+    bubbleIdleTimer.unref?.();
   }
 
   const cardFrameDriver = createCardMotionDriver({ platform, advance: advanceBubbleMotion,
@@ -2226,6 +2266,9 @@ function createDisplayDock(deps, fixedDisplay) {
       const placedId = bubblePlaced?.cellId || null;
       const previous = cells.map((cell) => cell.id).join(',');
       cells = next;
+      // Plugins use the same slot geometry as stat cells.
+      const nextKinds = next.map(cell => cell.kind === 'stat' || cell.kind === 'plugin' ? 'stat' : 'provider');
+      if (nextKinds.length !== kinds.length || nextKinds.some((kind, index) => kind !== kinds[index])) kinds = nextKinds;
       refreshPeekStatus();
       if (!running) return;
       if (heldReveal) {
