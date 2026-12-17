@@ -2056,9 +2056,14 @@ function migrateLegacyStartupMode() {
   try {
     const startupLink = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup', 'Token Monitor Personal.lnk');
     const legacyLogin = app.getLoginItemSettings(legacy).openAtLogin;
-    if (!legacyLogin && !fs.existsSync(startupLink)) return;
     const agent = path.join(process.resourcesPath, 'windows-startup', 'TokenMonitor.StartupAgent.exe');
     if (!fs.existsSync(agent)) return;
+    const registered = app.getLoginItemSettings({ path: agent, args: [process.execPath] }).launchItems
+      .some(item => path.resolve(item.path).toLowerCase() === path.resolve(agent).toLowerCase()
+        && item.args.length === 1 && path.resolve(item.args[0]).toLowerCase() === path.resolve(process.execPath).toLowerCase());
+    // Preserve Windows' disabled state for an existing registration. A saved
+    // AI preference can also outlive a removed legacy startup entry.
+    if (!legacyLogin && !fs.existsSync(startupLink) && registered) return;
     if (legacyLogin) app.setLoginItemSettings({ ...legacy, openAtLogin: false });
     configureStartupMode('ai');
   } catch (error) { console.warn('[startup] Migration failed:', error.message); }
