@@ -73,6 +73,14 @@
                   <option value="es" data-i18n="settings.language.spanish">Español</option>
                 </select>
               </div>
+              <label id="startupModeGroup" class="settings-item hidden">
+                <span class="settings-item-text">Inicialização do Token Monitor</span>
+                <select id="startupModeInput">
+                  <option value="manual">Manual</option>
+                  <option value="login">Ao entrar no Windows</option>
+                  <option value="ai">Ao abrir Claude, Codex ou VS Code</option>
+                </select>
+              </label>
               <div id="startupGroup" class="checkbox-label settings-item">
                 <span class="settings-item-text" data-reset-setting="startAtLogin">
                   <label for="startAtLoginInput" class="settings-item-title" data-i18n="settings.startup.startAtLogin">Start at login</label>

@@ -268,6 +268,7 @@ export function createDefaultSettings({ env, platform, getDefaultDeviceId }: Def
     currency: currency.normalizeCurrency(env.TOKEN_MONITOR_CURRENCY || 'USD'),
     currencyRates: {},
     startAtLogin: false,
+    startupMode: 'manual',
     automaticAppUpdates: false,
     proxyUrl: '',
     noProxy: '',
@@ -285,7 +286,7 @@ export function createDefaultSettings({ env, platform, getDefaultDeviceId }: Def
 // saved fixed interval intact.
 export function resettableSettingsDefaults(defaults: ReturnType<typeof createDefaultSettings>) {
   const keys = [
-    'language', 'startAtLogin', 'automaticAppUpdates', 'discordRpcEnabled',
+    'language', 'startAtLogin', 'startupMode', 'automaticAppUpdates', 'discordRpcEnabled',
     'periodMonthMode', 'currency', 'heatmapMetric', 'homeActiveDaysWindow', 'showExactHomeTrendTokens',
     'homeModuleCounts', 'homeLimitDisplayMode', 'showHomeLimitBars', 'showHomeLimitProviderNames', 'homeLimitAccountCount',
     'homeVendorColors', 'homeSessionDisplayMode',

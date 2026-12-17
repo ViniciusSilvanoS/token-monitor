@@ -1242,7 +1242,7 @@ function canStartInTray() {
 }
 
 function startMainWindow() {
-  if (canStartInTray() || (followsAiApps() && shouldCreateTray(settings))) mainWindowHibernated = true;
+  if (canStartInTray() || (process.argv.includes('--start-in-tray') && shouldCreateTray(settings))) mainWindowHibernated = true;
   else createWindow();
 }
 
@@ -2005,6 +2005,19 @@ function currentLoginItemState() {
   if (process.platform === 'linux') return linuxAutostart.isAutostartEnabled();
   try { return Boolean(app.getLoginItemSettings().openAtLogin); }
   catch (_) { return false; }
+}
+
+function configureStartupMode(mode) {
+  if (process.platform !== 'win32') return;
+  // Windows runs a lightweight PowerShell watcher for the on-demand mode.
+  const executable = process.execPath.replace(/'/g, "''");
+  const script = `$exe = '${executable}'; while ($true) { if (Get-Process -Name Claude,Codex,Code,'Code - Insiders' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle.ToInt64() -ne 0 } | Select-Object -First 1) { Start-Process -FilePath $exe -ArgumentList "--start-in-tray"; break }; Start-Sleep -Seconds 5 }`;
+  const encoded = Buffer.from(script, 'utf16le').toString('base64');
+  const watcher = path.join(process.env.SystemRoot || 'C:/Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  app.setLoginItemSettings({ openAtLogin: false });
+  if (mode === 'login') app.setLoginItemSettings({ openAtLogin: true });
+  if (mode === 'ai') app.setLoginItemSettings({ openAtLogin: true, path: watcher,
+    args: ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', encoded] });
 }
 
 function applyLoginItem(startAtLogin) {
@@ -5095,7 +5108,7 @@ function ensureEdgeDockController() {
     platform: process.platform,
     rendererDir: path.join(__dirname, 'renderer'),
     preloadPath: path.join(__dirname, 'edgeDock', 'preload.js'),
-    getSettings: () => followsAiApps() ? { ...settings, edgeDockMode: 'always' } : settings,
+    getSettings: () => settings,
     nativeGlass: () => nativeBlurEnabled(),
     getSystemColorScheme: () => nativeTheme.shouldUseDarkColors ? 'dark' : 'light',
     // The dock follows the widget's glass style unless it has its own; the
@@ -5143,6 +5156,10 @@ function ensureEdgeDockController() {
       if (isAllowedExternalUrl(CODEX_RESET_FORECAST_SOURCE_URL)) void shell.openExternal(CODEX_RESET_FORECAST_SOURCE_URL);
     },
     // The same setting the widget's rate readout toggles, so both stay in step.
+    onDockControl: (action) => {
+      if (action === 'pin') setEdgeDockFromMenu({ edgeDockMode: settings.edgeDockMode === 'always' ? 'autoHide' : 'always' });
+      if (action === 'close') setEdgeDockFromMenu({ edgeDockEnabled: false });
+    },
     onToggleRateMode: toggleDockRateMode,
     onPlacementChange: ({ side, offset, displayId, floatingX }, { allDisplays }) => {
       if (allDisplays) {
@@ -5162,43 +5179,6 @@ function ensureEdgeDockController() {
   return edgeDockController;
 }
 
-let aiAppsOpen = false;
-let aiAppPoll = null;
-let aiAppProbe = null;
-let aiAppMonitorStopped = false;
-
-function followsAiApps() {
-  return process.platform === 'win32' && settings?.edgeDockFollowAiApps === true && canUseEdgeDock(settings);
-}
-
-function syncAiAppMonitor() {
-  if (!followsAiApps() || aiAppMonitorStopped) {
-    clearTimeout(aiAppPoll);
-    aiAppPoll = null;
-    aiAppsOpen = false;
-    return;
-  }
-  if (aiAppPoll || aiAppProbe) return;
-  const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-  const command = "if (Get-Process -Name 'Claude','Codex','Code','Code - Insiders' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle.ToInt64() -ne 0 } | Select-Object -First 1) { 'open' } else { 'closed' }";
-  aiAppProbe = require('node:child_process').execFile(powershell,
-    ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', command],
-    { windowsHide: true, timeout: 4000 }, (error, stdout) => {
-      aiAppProbe = null;
-      if (!followsAiApps() || aiAppMonitorStopped) return;
-      aiAppPoll = setTimeout(() => {
-        aiAppPoll = null;
-        syncAiAppMonitor();
-      }, 4000);
-      const result = stdout.trim();
-      if (error || (result !== 'open' && result !== 'closed')) return;
-      const open = result === 'open';
-      if (open === aiAppsOpen) return;
-      aiAppsOpen = open;
-      syncDockSurfaces();
-    });
-}
-
 function syncDockSurfaces(rendererSettings) {
   dockAppearancePreview = null;
   if (!settings || screenUiSuspended) return;
@@ -5206,8 +5186,7 @@ function syncDockSurfaces(rendererSettings) {
   const visibleStats = stats ? electronPresentationStats(stats) : null;
   updateDesktopLiveRate(edgeDockHasCurrentManualStats() || latestStatsMatchCurrentSource() ? stats : null);
   const projectedAt = Date.now();
-  syncAiAppMonitor();
-  const dockEnabled = canUseEdgeDock(settings) && (!followsAiApps() || aiAppsOpen);
+  const dockEnabled = canUseEdgeDock(settings);
   const projection = visibleStats && (dockEnabled || canUseNotch()) ? createDockProjection(visibleStats) : null;
   const notch = syncNotch(rendererSettings, projection);
   let dockCells;
@@ -7721,6 +7700,8 @@ app.whenReady().then(() => {
       currency: normalizedCurrency,
       currencyRates: patch.currencyRates !== undefined ? normalizeCurrencyOverrides(patch.currencyRates) : normalizeCurrencyOverrides(settings.currencyRates),
       language: patch.language !== undefined ? normalizeLanguageSetting(patch.language, settings.language) : normalizeLanguageSetting(settings.language),
+      startupMode: process.platform === 'win32' && ['manual', 'login', 'ai'].includes(patch.startupMode)
+        ? patch.startupMode : settings.startupMode,
       startAtLogin: loginItemEnabledHere() ? parseBoolean(patch.startAtLogin ?? settings.startAtLogin, false) : false,
       automaticAppUpdates: parseBoolean(patch.automaticAppUpdates ?? settings.automaticAppUpdates, false),
       // A hand-edited settings.json value the form would refuse is kept as-is
@@ -7765,7 +7746,10 @@ app.whenReady().then(() => {
       refreshAfterPricingChange();
     }
     configureWindowToggleShortcut();
-    if (settings.startAtLogin !== previousStartAtLogin) {
+    if (patch.startupMode !== undefined && process.platform === 'win32') {
+      configureStartupMode(settings.startupMode);
+      settings.startAtLogin = settings.startupMode !== 'manual';
+    } else if (settings.startAtLogin !== previousStartAtLogin) {
       settings.startAtLogin = applyLoginItem(settings.startAtLogin);
       saveSettings({ throwOnError: true });
     }
@@ -8572,9 +8556,6 @@ app.on('render-process-gone', (_event, contents, details) => {
 // then keep performQuit synchronous through to the exit. No preventDefault:
 // taking the quit over would cancel an OS-initiated logout or restart on macOS.
 app.on('before-quit', () => {
-  aiAppMonitorStopped = true;
-  clearTimeout(aiAppPoll);
-  aiAppProbe?.kill();
   quitRequested = true;
   cancelMainWindowHibernate();
   idleHeapCollector?.stop();

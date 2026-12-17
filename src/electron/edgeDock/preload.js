@@ -7,6 +7,7 @@ ipcRenderer.on('window:mainHibernated', () => webFrame.clearCache());
 // The dock is a glance surface floating over other apps, so its renderer gets a
 // deliberately narrow bridge for pushed readings and dock actions and reports.
 contextBridge.exposeInMainWorld('tokenMonitorEdgeDock', {
+  control: (action) => ipcRenderer.send('edgeDock:control', action),
   ready: () => ipcRenderer.send('edgeDock:ready'),
   click: (cellIndex) => ipcRenderer.send('edgeDock:click', { cellIndex }),
   pointer: () => ipcRenderer.send('edgeDock:pointer'),

@@ -272,6 +272,7 @@ function createDisplayDock(deps, fixedDisplay) {
     onRefreshLimits,
     // A quota row's own refresh button on the card: (providerId, account).
     onRefreshLimitAccount,
+    onDockControl,
     readLimitHistory,
     rememberLimitHistoryWindow,
     // The limits probes in flight, so the card's rows can spin for a refresh
@@ -1831,6 +1832,9 @@ function createDisplayDock(deps, fixedDisplay) {
     // click on the peek handle reveals the rail; a click on a cell opens its
     // card at once; a click on the live-rate readout switches tok/s and TPM,
     // the same toggle the widget's own rate readout offers.
+    ipc.on('edgeDock:control', (event, action) => {
+      if (surfaceFor(event.sender) === 'rail' && ['pin', 'close'].includes(action)) onDockControl?.(action);
+    });
     ipc.on('edgeDock:click', (event, payload) => {
       const surface = surfaceFor(event.sender);
       if (surface === 'peek') {
