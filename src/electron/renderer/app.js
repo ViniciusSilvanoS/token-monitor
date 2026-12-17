@@ -510,6 +510,8 @@ Object.assign(els, {
   edgeDockMoreOptionsToggle: document.getElementById('edgeDockMoreOptionsToggle'),
   edgeDockMoreOptionsDetails: document.getElementById('edgeDockMoreOptionsDetails'),
   edgeDockSideInputs: Array.from(document.querySelectorAll('input[name="edgeDockSide"]')),
+  edgeDockFollowAiApps: document.getElementById('edgeDockFollowAiApps'),
+  edgeDockFollowAiAppsRow: document.getElementById('edgeDockFollowAiAppsRow'),
   edgeDockModeInputs: Array.from(document.querySelectorAll('input[name="edgeDockMode"]')),
   edgeDockTriggerRangeRow: document.getElementById('edgeDockTriggerRangeRow'),
   edgeDockTriggerRangeInputs: Array.from(document.querySelectorAll('input[name="edgeDockTriggerRange"]')),
@@ -16798,7 +16800,12 @@ function syncDockControls() {
   const modes = (els.edgeDockModeInputs || []).map((input) => input.value);
   const mode = modes.includes(state.settings?.edgeDockMode) ? state.settings.edgeDockMode : 'autoHide';
   for (const input of els.edgeDockModeInputs || []) input.checked = input.value === mode;
-  els.edgeDockTriggerRangeRow?.classList.toggle('hidden', mode === 'always' || floating);
+  const followSupported = navigator.userAgent.toLowerCase().includes('windows');
+  const following = followSupported && state.settings?.edgeDockFollowAiApps === true;
+  els.edgeDockFollowAiAppsRow?.classList.toggle('hidden', !followSupported);
+  if (els.edgeDockFollowAiApps) els.edgeDockFollowAiApps.checked = following;
+  for (const input of els.edgeDockModeInputs || []) input.disabled = following;
+  els.edgeDockTriggerRangeRow?.classList.toggle('hidden', following || mode === 'always' || floating);
   const triggerRange = state.settings?.edgeDockTriggerRange ?? 'rail';
   for (const input of els.edgeDockTriggerRangeInputs || []) input.checked = input.value === triggerRange;
   syncDockSizeControls('edgeDock');
@@ -16986,6 +16993,10 @@ els.notchHapticInput?.addEventListener('change', () => {
 els.edgeDockHapticInput?.addEventListener('change', () => {
   void saveSettings({ edgeDockHaptic: els.edgeDockHapticInput.checked });
 });
+els.edgeDockFollowAiApps?.addEventListener('change', () => {
+  void saveSettings({ edgeDockFollowAiApps: els.edgeDockFollowAiApps.checked });
+});
+
 for (const input of els.edgeDockModeInputs || []) {
   input.addEventListener('change', () => {
     if (input.checked) void saveSettings({ edgeDockMode: input.value });

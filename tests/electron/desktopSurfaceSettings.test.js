@@ -83,3 +83,12 @@ test('Notch and Edge Dock keep their own material and scale preferences', () => 
   assert.equal(edited.edgeDockMacBackdrop, 'transparent');
   assert.equal(edited.edgeDockWindowsBackdrop, 'inherit');
 });
+
+test('following AI apps is opt-in and retains the saved manual Dock visibility', () => {
+  const saved = normalizeEdgeDockPreferences({ edgeDockEnabled: true, edgeDockMode: 'autoHide' });
+  assert.equal(saved.edgeDockFollowAiApps, false);
+  const enabled = normalizeEdgeDockPreferences(saved, { edgeDockFollowAiApps: true });
+  assert.equal(enabled.edgeDockFollowAiApps, true);
+  assert.equal(enabled.edgeDockMode, 'autoHide');
+  assert.equal(normalizeEdgeDockPreferences(enabled, { edgeDockFollowAiApps: false }).edgeDockFollowAiApps, false);
+});
