@@ -36,6 +36,12 @@ export function shouldCreateTray(settings: TraySettings = {}) {
   return normalizeTrayModeSettings(settings).showTrayIcon;
 }
 
+// A background launch needs a recovery surface even if the tray was disabled.
+// Keep the window hidden and make the tray available before creating surfaces.
+export function backgroundLaunchPreferences(settings: TraySettings, startInTray: boolean) {
+  return startInTray && !shouldCreateTray(settings) ? { showTrayIcon: true } : {};
+}
+
 export function trayToggleAction(settings: TraySettings = {}) {
   const normalized = normalizeTrayModeSettings(settings);
   if (!normalized.showTrayIcon) return 'none';

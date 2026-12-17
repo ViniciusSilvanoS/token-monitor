@@ -16802,12 +16802,9 @@ function syncDockControls() {
   const modes = (els.edgeDockModeInputs || []).map((input) => input.value);
   const mode = modes.includes(state.settings?.edgeDockMode) ? state.settings.edgeDockMode : 'autoHide';
   for (const input of els.edgeDockModeInputs || []) input.checked = input.value === mode;
-  const followSupported = navigator.userAgent.toLowerCase().includes('windows');
-  const following = followSupported && state.settings?.edgeDockFollowAiApps === true;
   els.edgeDockFollowAiAppsRow?.classList.add('hidden');
-  if (els.edgeDockFollowAiApps) els.edgeDockFollowAiApps.checked = following;
-  for (const input of els.edgeDockModeInputs || []) input.disabled = following;
-  els.edgeDockTriggerRangeRow?.classList.toggle('hidden', following || mode === 'always' || floating);
+  for (const input of els.edgeDockModeInputs || []) input.disabled = false;
+  els.edgeDockTriggerRangeRow?.classList.toggle('hidden', mode === 'always' || floating);
   const triggerRange = state.settings?.edgeDockTriggerRange ?? 'rail';
   for (const input of els.edgeDockTriggerRangeInputs || []) input.checked = input.value === triggerRange;
   syncDockSizeControls('edgeDock');
