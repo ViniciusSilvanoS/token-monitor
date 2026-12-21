@@ -42,6 +42,7 @@ const { historyRowKey } = require('../limits/historyIdentity');
 const { normalizeWindowsDockBackdropMode } = require('../windowsBackdropMode');
 const { normalizeEdgeDockBackdropMode } = require('../macBackdropMode');
 const { handleStatus } = require('../renderer/edgeDock/presentation');
+const sessionLive = require('../../shared/sessionLive');
 const { bubbleCommands, peekCommands, railCommands, refreshCommands, toPolygons, toSvgPath } = require('../renderer/edgeDock/shapes');
 
 const SURFACES = Object.freeze(['peek', 'rail', 'bubble']);
@@ -325,6 +326,35 @@ function createDisplayDock(deps, fixedDisplay) {
   let pointerOnRail = false;
   let railControlProgress = 0;
   let railControlTimer = null;
+  let pointerOnStatus = false;
+  const acknowledgedCompletions = new Set();
+
+  // Completion timestamps are retained by the provider while they are recent.
+  // Keep acknowledgement scoped to those events so another session can light
+  // the dock again without an old completion turning it green on every push.
+  function completionKeys() {
+    const now = Date.now();
+    return cells.flatMap(cell => cell.kind === 'provider'
+      ? (cell.finishedAt || []).filter(at => now - at <= sessionLive.RUNNING_WINDOW_MS).map(at => JSON.stringify([cell.provider, at]))
+      : []);
+  }
+
+  function updateCompletionAcknowledgement(hovered) {
+    const keys = new Set(completionKeys());
+    for (const key of acknowledgedCompletions) {
+      if (!keys.has(key)) acknowledgedCompletions.delete(key);
+    }
+    const entering = hovered && !pointerOnStatus;
+    pointerOnStatus = hovered;
+    if (!entering) return;
+    for (const key of keys) acknowledgedCompletions.add(key);
+    render('peek');
+    render('rail');
+  }
+
+  function hasUnreadCompletion() {
+    return completionKeys().some(key => !acknowledgedCompletions.has(key));
+  }
   const refreshHapticTarget = Symbol('refresh');
   let hapticTarget = null;
   // How many times the rail has been revealed, as an event the page can key the
@@ -857,6 +887,7 @@ function createDisplayDock(deps, fixedDisplay) {
       return {
         ...base,
         cells,
+        unreadCompletion: hasUnreadCompletion(),
         focusCellId: bubbleCell !== null ? cells[bubbleCell]?.id || null : null,
         always: alwaysVisible(),
         pinned: normalizeEdgeDockMode(settings().edgeDockMode) === 'always',
@@ -881,7 +912,7 @@ function createDisplayDock(deps, fixedDisplay) {
         maxCardHeight: maxCardHeight()
       };
     }
-    return { ...base, peeking, peekMode, ...(peekMode === 'handle' ? { status: peekStatus } : {}), refreshable: canRefreshLimits() === true };
+    return { ...base, unreadCompletion: hasUnreadCompletion(), peeking, peekMode, ...(peekMode === 'handle' ? { status: peekStatus } : {}), refreshable: canRefreshLimits() === true };
   }
 
   // Stats arrive every few seconds and mostly change nothing a surface shows;
@@ -1781,6 +1812,8 @@ function createDisplayDock(deps, fixedDisplay) {
           inCorridor: Boolean(bubbleRect && rectContains(edgeDockCorridorBounds(current.rail, bubbleRect), point)),
           cellIndex: revealed ? edgeDockCellAt(point, current.rail, cells.length, metrics()) : null
         };
+        updateCompletionAcknowledgement((!revealed && peekMode === 'handle' && input.inPeek)
+          || (revealed && rectContains(current.rail, point)));
         const enteredRail = input.inRail && !pointerOnRail;
         const hoverRail = input.inRail || (pointerOnRail && revealed && rectContains(current.overshoot, point));
         if (hoverRail !== pointerOnRail) {
