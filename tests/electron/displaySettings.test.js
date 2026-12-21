@@ -162,6 +162,7 @@ function createWindowSettingsFixture({ platform = 'darwin', prefs = {} } = {}) {
     reg('div', 'edgeDockComposer'),
     itemWith(reg('select', 'edgeDockHistoryOpenModeInput')),
     itemWith(reg('input', 'edgeDockWarnColorsInput')),
+    itemWith(reg('input', 'edgeDockHandleTintInput')),
     itemWith(reg('input', 'edgeDockRunningIndicatorInput'))
   );
   presenceGroup.append(edgeDockLabel, edgeDockOptions, edgeComposerRow);
@@ -286,8 +287,8 @@ test('display switcher defaults to main, adapts tiles per OS, and stops shortcut
   const composer = edgePage.querySelector('#edgeDockComposer');
   const itemRows = composer.parent.children;
   const afterComposer = itemRows.indexOf(composer) + 1;
-  assert.deepEqual(itemRows.slice(afterComposer, afterComposer + 3).map((row) => row.children[0].id), [
-    'edgeDockHistoryOpenModeInput', 'edgeDockWarnColorsInput', 'edgeDockRunningIndicatorInput'
+  assert.deepEqual(itemRows.slice(afterComposer, afterComposer + 4).map((row) => row.children[0].id), [
+    'edgeDockHistoryOpenModeInput', 'edgeDockWarnColorsInput', 'edgeDockHandleTintInput', 'edgeDockRunningIndicatorInput'
   ]);
 
   f.controller.open('main');

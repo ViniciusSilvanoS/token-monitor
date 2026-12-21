@@ -82,6 +82,7 @@ export function normalizeEdgeDockPreferences(current: DockInput, edits?: DockInp
     edgeDockTriggerRange: geometry.normalizeEdgeDockTriggerRange(patch.edgeDockTriggerRange ?? current.edgeDockTriggerRange),
     edgeDockHaptic: parseBoolean(patch.edgeDockHaptic ?? current.edgeDockHaptic, true),
     edgeDockWarnColors: parseBoolean(patch.edgeDockWarnColors ?? current.edgeDockWarnColors, false),
+    edgeDockHandleTint: parseBoolean(patch.edgeDockHandleTint ?? current.edgeDockHandleTint, false),
     edgeDockHistoryOpenMode: normalizeHistoryOpenMode(patch.edgeDockHistoryOpenMode ?? current.edgeDockHistoryOpenMode),
     edgeDockMacBackdrop: macBackdrop.normalizeEdgeDockBackdropMode(patch.edgeDockMacBackdrop ?? current.edgeDockMacBackdrop),
     edgeDockWindowsBackdrop: windowsBackdrop.normalizeWindowsDockBackdropMode(patch.edgeDockWindowsBackdrop ?? current.edgeDockWindowsBackdrop),

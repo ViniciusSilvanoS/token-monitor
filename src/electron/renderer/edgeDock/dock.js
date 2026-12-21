@@ -873,6 +873,7 @@ function renderPeek(payload) {
   const status = payload.status || [];
   root.setAttribute('aria-label', [t('settings.display.edgeDock'), ...status.map(({ provider, counts }) => (
     [providerLabel(provider), ...spokenStateCounts(counts)].join(' ')))].join(', '));
+  applyStatusTint(status);
   if (status.length) renderHandleStatus(status);
   else if (contentLayer.firstChild) contentLayer.replaceChildren();
   // The handle's exit is a move, not a blink, so the withdrawn pose is held as a
@@ -1607,9 +1608,25 @@ function applyRailControlProgress(progress = 0) {
   root.style.setProperty('--rail-control-progress', String(progress));
 }
 
+// Opt-in (edgeDockHandleTint): the dock takes the colour of the state that wants
+// the user most, so a finished or waiting tool is seen without reading the counts.
+// The handle and the rail answer alike, collapsed or open.
+function statusTint(status, enabled) {
+  if (!enabled) return '';
+  if (status.some(({ counts }) => counts.waiting > 0)) return 'waiting';
+  return status.some(({ counts }) => counts.finished > 0) ? 'finished' : '';
+}
+
+function applyStatusTint(status) {
+  const tint = statusTint(status, appearance().edgeDockHandleTint === true);
+  if (tint) root.dataset.handleTint = tint;
+  else delete root.dataset.handleTint;
+}
+
 function renderRail(payload) {
   root.dataset.side = payload.side;
   applyRailControlProgress(payload.controlProgress);
+  applyStatusTint(appearance().edgeDockRunningIndicatorEnabled === false ? [] : presentation.handleStatus(payload.cells));
   root.classList.toggle('is-always', payload.always === true);
   root.classList.toggle('is-rail-hovered', payload.hovered === true);
   // Stats arrive every few seconds and each one re-renders this surface, so the
