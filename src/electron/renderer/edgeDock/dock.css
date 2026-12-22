@@ -110,6 +110,20 @@ html.edge-dock-liquid-glass .edge-dock-shape-line { stroke: transparent; }
   transition: opacity 110ms ease-out, transform 110ms ease-out;
 }
 
+/* edgeDockHandleTint: the handle's own fill says a tool wants the user. */
+.edge-dock-root[data-surface="peek"][data-peek-mode="handle"] .edge-dock-shape-fill,
+.edge-dock-root[data-surface="rail"] .edge-dock-shape-fill { transition: fill 300ms ease; }
+.edge-dock-root[data-surface="peek"][data-peek-mode="handle"][data-handle-tint="finished"] .edge-dock-shape-fill,
+.edge-dock-root[data-surface="rail"][data-handle-tint="finished"] .edge-dock-shape-fill {
+  fill: #1f6b4c;
+}
+.edge-dock-root[data-surface="peek"][data-peek-mode="handle"][data-handle-tint="waiting"] .edge-dock-shape-fill,
+.edge-dock-root[data-surface="rail"][data-handle-tint="waiting"] .edge-dock-shape-fill {
+  fill: #8a5a1c;
+}
+.edge-dock-root[data-handle-tint] .edge-dock-count[data-state="finished"],
+.edge-dock-root[data-handle-tint] .edge-dock-count[data-state="waiting"] { color: var(--text); }
+
 /* The handle's session counts, on the numbers edgeDockStatusHandleMetrics sizes
    the silhouette by. They leave and return with it. */
 .edge-dock-handle {

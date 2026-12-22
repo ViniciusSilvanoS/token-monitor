@@ -524,6 +524,7 @@ Object.assign(els, {
   edgeDockHapticRow: document.getElementById('edgeDockHapticRow'),
   edgeDockHapticInput: document.getElementById('edgeDockHapticInput'),
   edgeDockWarnColorsInput: document.getElementById('edgeDockWarnColorsInput'),
+  edgeDockHandleTintInput: document.getElementById('edgeDockHandleTintInput'),
   edgeDockHistoryOpenModeInput: document.getElementById('edgeDockHistoryOpenModeInput'),
   edgeDockRunningIndicatorInput: document.getElementById('edgeDockRunningIndicatorInput'),
   edgeDockMacBackdropRow: document.getElementById('edgeDockMacBackdropRow'),
@@ -16813,6 +16814,7 @@ function syncDockControls() {
   els.edgeDockHapticRow?.classList.toggle('hidden', state.appInfo?.platform !== 'darwin');
   if (els.edgeDockHapticInput) els.edgeDockHapticInput.checked = state.settings?.edgeDockHaptic !== false;
   if (els.edgeDockWarnColorsInput) els.edgeDockWarnColorsInput.checked = state.settings?.edgeDockWarnColors === true;
+  if (els.edgeDockHandleTintInput) els.edgeDockHandleTintInput.checked = state.settings?.edgeDockHandleTint === true;
   if (els.edgeDockHistoryOpenModeInput) els.edgeDockHistoryOpenModeInput.value = state.settings?.edgeDockHistoryOpenMode ?? 'hover';
   if (els.edgeDockRunningIndicatorInput) els.edgeDockRunningIndicatorInput.checked = state.settings?.edgeDockRunningIndicatorEnabled !== false;
   syncEdgeDockMacBackdropInput();
@@ -16971,6 +16973,9 @@ for (const input of els.edgeDockSideInputs || []) {
     if (input.checked) void saveSettings({ edgeDockSide: input.value });
   });
 }
+els.edgeDockHandleTintInput?.addEventListener('change', () => {
+  void saveSettings({ edgeDockHandleTint: els.edgeDockHandleTintInput.checked });
+});
 els.edgeDockWarnColorsInput?.addEventListener('change', () => {
   void saveSettings({ edgeDockWarnColors: els.edgeDockWarnColorsInput.checked });
 });

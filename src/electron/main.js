@@ -4754,6 +4754,7 @@ function edgeDockAppearance(rendererSettings = settingsForRenderer()) {
     // The shared quota-row renderer reads the opening mode for its own surface.
     limitsHistoryOpenMode: source.edgeDockHistoryOpenMode,
     edgeDockWarnColors: source.edgeDockWarnColors === true,
+    edgeDockHandleTint: source.edgeDockHandleTint === true,
     edgeDockRunningIndicatorEnabled: source.edgeDockRunningIndicatorEnabled !== false,
     // The user's own subscription records, so the card's plan cell can decorate
     // itself exactly as the page's does. They belong here rather than on a cell
