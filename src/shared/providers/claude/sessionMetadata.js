@@ -10,6 +10,7 @@ const { findSessionFiles } = require('../../sessionFiles');
 const { readT3SessionMeta } = require('../../t3/sessionMetadata');
 const { normalizeSessionContext, shouldReadSessionContext } = require('../../sessionContext');
 const { normalizeReasoningEffort } = require('../../sessionLive');
+const { endsWithQuestion } = require('../../pendingQuestion');
 
 const TITLE_MAX_CODE_POINTS = 96;
 const TITLE_READ_CHUNK_BYTES = 256 * 1024;
@@ -283,11 +284,57 @@ function assistantMetadataFromTail(tail) {
   return null;
 }
 
+// Tools that stop the turn until the user answers. Their tool_result is the
+// answer, so an unmatched call is a question still on screen.
+const QUESTION_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode']);
+const MAX_PENDING_QUESTIONS = 32;
+
+// A new prompt or an interrupt answers, or dismisses, whatever was asked.
+function clearPendingQuestions(state) {
+  state.pendingQuestions = [];
+  state.askedInBox = false;
+  state.askedInText = false;
+}
+
+// Three ways Claude asks: a question tool, the Desktop next-step box (wrap_up
+// with `ask`), and a finished answer that ends in a question mark. Replaces the
+// pending list rather than mutating it, because the cached index shares it.
+function applyQuestions(state, entry) {
+  if (entry.isSidechain === true) return;
+  const content = entry.message?.content;
+  if (!Array.isArray(content)) return;
+  if (entry.type === 'user') {
+    const answered = new Set(content.filter(block => block?.type === 'tool_result').map(block => block.tool_use_id));
+    if (answered.size) state.pendingQuestions = state.pendingQuestions.filter(id => !answered.has(id));
+    return;
+  }
+  for (const block of content) {
+    if (block?.type === 'tool_use') {
+      state.askedInText = false;
+      if (QUESTION_TOOLS.has(block.name)) {
+        state.pendingQuestions = [...state.pendingQuestions, block.id].slice(-MAX_PENDING_QUESTIONS);
+      } else if (/__wrap_up$/.test(String(block.name))) {
+        state.askedInBox = Boolean(block.input?.ask);
+      }
+    } else if (block?.type === 'text' && String(block.text || '').trim()) {
+      state.askedInText = endsWithQuestion(block.text);
+    }
+  }
+}
+
+function isWaitingForInput(state) {
+  // A closing question only counts once the turn has stopped on it.
+  const stopped = Boolean(state.stopReason) && state.stopReason !== 'tool_use';
+  return state.pendingQuestions.length > 0 || state.askedInBox === true
+    || (stopped && state.askedInText === true);
+}
+
 function applyMetadataLine(state, line) {
   if (!line.length) return;
   try {
     const entry = JSON.parse(line.toString('utf8'));
     applyPromptCacheEntry(state.promptCacheState, entry, 'claude');
+    if (entry?.type === 'user' || entry?.type === 'assistant') applyQuestions(state, entry);
     // A caveat covers only the next message record: the command it introduces.
     const localCommand = state.localCommandCaveat === true;
     if (entry?.type === 'user' || entry?.type === 'assistant') {
@@ -328,13 +375,17 @@ function applyMetadataLine(state, line) {
       // Any non-`tool_use` reason reads as ended; the marker is the reason.
       state.stopReason = 'interrupted';
       state.userSinceStop = false;
+      clearPendingQuestions(state);
     } else if (!localCommand && isUserPrompt(entry)) {
       // A prompt accepted after the last completion means that completion no
       // longer describes the current turn: the old `end_turn` would otherwise
       // latch, and the session would read as finished while the new turn is
       // still being generated. The next assistant record restores the reading.
       state.userSinceStop = true;
-      if (entry.type === 'user' && entry.isSidechain !== true) state.reasoningEffort = null;
+      if (entry.type === 'user' && entry.isSidechain !== true) {
+        state.reasoningEffort = null;
+        clearPendingQuestions(state);
+      }
     }
   } catch (_) { /* skip partial or unrelated lines */ }
 }
@@ -429,6 +480,9 @@ function emptyIndex() {
     aiTitle: '',
     stopReason: '',
     userSinceStop: false,
+    pendingQuestions: [],
+    askedInBox: false,
+    askedInText: false,
     localCommandCaveat: false,
     trailing: Buffer.alloc(0),
     droppingLongLine: false,
@@ -540,6 +594,8 @@ function applyLongLineFragments(state, lineTerminated = false) {
     // through again while the model is mid-answer. Only a stated reason is a
     // reading.
     if (!reason) return;
+    // Too large to inspect: an older closing question no longer is the closing one.
+    if (!/"isSidechain"\s*:\s*true/.test(head + tail)) state.askedInText = false;
     state.stopReason = reason;
     state.userSinceStop = false;
     return;
@@ -572,13 +628,19 @@ function applyLongLineFragments(state, lineTerminated = false) {
   if (asString) {
     if (asString[1].trim().length > 0 && !LOCAL_COMMAND_OUTPUT.test(asString[1])) {
       state.userSinceStop = true;
+      if (!/"isSidechain"\s*:\s*true/.test(flags)) clearPendingQuestions(state);
       if (lineTerminated && !/"isSidechain"\s*:\s*true/.test(flags)) state.reasoningEffort = null;
     }
     return;
   }
-  if (/"type"\s*:\s*"tool_result"/.test(after.slice(0, 400))) return;
+  if (/"type"\s*:\s*"tool_result"/.test(after.slice(0, 400))) {
+    const answered = /"tool_use_id"\s*:\s*"([^"]+)"/.exec(after.slice(0, 400))?.[1];
+    if (answered) state.pendingQuestions = state.pendingQuestions.filter(id => id !== answered);
+    return;
+  }
   if (/"type"\s*:\s*"(text|image)"/.test(after.slice(0, 400))) {
     state.userSinceStop = true;
+    if (!/"isSidechain"\s*:\s*true/.test(flags)) clearPendingQuestions(state);
     if (lineTerminated && !/"isSidechain"\s*:\s*true/.test(flags)) state.reasoningEffort = null;
   }
 }
@@ -610,6 +672,9 @@ function readSessionTitle(filePath, deps = {}) {
         aiTitle: cached.aiTitle || '',
         stopReason: cached.stopReason || '',
         userSinceStop: cached.userSinceStop === true,
+        pendingQuestions: cached.pendingQuestions || [],
+        askedInBox: cached.askedInBox === true,
+        askedInText: cached.askedInText === true,
         localCommandCaveat: cached.localCommandCaveat === true,
         ...(Object.hasOwn(cached, 'latestModel') ? { latestModel: cached.latestModel } : {}),
         ...(Object.hasOwn(cached, 'reasoningEffort') ? { reasoningEffort: cached.reasoningEffort } : {}),
@@ -835,6 +900,7 @@ function resolveSessionMetadata(sessionIds, context) {
         : { promptCache: index.promptCacheState.observation }),
       ...(title ? { title } : {}),
       ...(turnEnded === undefined ? {} : { turnEnded }),
+      ...(index ? { waitingForInput: isWaitingForInput(index) } : {}),
       ...(sessionContext || {})
     });
   };

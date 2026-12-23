@@ -137,6 +137,14 @@
   const RUNNING_WINDOW_MS = 10 * 60 * 1000;
   const LIVE_ACTIVITY_TTL_MS = 30_000;
 
+  // A question waits on a person, who may be away far longer than a model turn.
+  const PENDING_INPUT_WINDOW_MS = 12 * 60 * 60 * 1000;
+
+  // The clients whose transcripts say a question is still unanswered.
+  function isPendingInputClient(client) {
+    return client === 'codex' || client === 'claude';
+  }
+
   function isSessionReasoningEffortClient(client) {
     return client === 'codex' || client === 'claude';
   }
@@ -225,17 +233,24 @@
   // for the rest of the window.
   function sessionActivityState(session, now = Date.now()) {
     if (isArchivedSession(session)) return 'idle';
-    if (liveActivityExpiryAt(session, now)) return session.liveActivity.state;
+    const last = timestampMs(session?.lastUsedAt);
+    const pending = isPendingInputClient(session?.client) && session.waitingForInput === true
+      && last > 0 && nowMs(now) - last <= PENDING_INPUT_WINDOW_MS;
+    // An idle registry reading is what a session with an open question looks
+    // like from outside the transcript, so it does not answer the question.
+    if (liveActivityExpiryAt(session, now) && !(pending && session.liveActivity.state === 'idle')) {
+      return session.liveActivity.state;
+    }
     // An ACP display row uses its live lease even when it carries archived counters.
     if (session?.client === 'antigravity' && session.native === true) return 'idle';
-    const last = timestampMs(session?.lastUsedAt);
+    // Ahead of the turn boundary: a turn that ended by asking is not finished.
+    if (pending) return 'waiting';
     if (!last) return 'idle';
     const recent = nowMs(now) - last <= RUNNING_WINDOW_MS;
     if (session?.turnEnded === true) return recent ? 'ended' : 'idle';
     // Cloud usage records can arrive after a bot run has finished. Recency
     // alone cannot prove it is running; only an explicit open turn can.
     if (isGrokBotSession(session) && session.turnEnded !== false) return 'idle';
-    if (recent && session?.client === 'codex' && session.waitingForInput === true) return 'waiting';
     return recent ? 'running' : 'idle';
   }
 
@@ -373,6 +388,8 @@
     CONTEXT_TONES,
     RUNNING_WINDOW_MS,
     LIVE_ACTIVITY_TTL_MS,
+    PENDING_INPUT_WINDOW_MS,
+    isPendingInputClient,
     normalizeLiveActivity,
     normalizeReasoningEffort,
     isSessionReasoningEffortClient,

@@ -1613,7 +1613,7 @@ function applyRailControlProgress(progress = 0) {
 // The handle and the rail answer alike, collapsed or open.
 function statusTint(status, enabled, unreadCompletion) {
   if (!enabled) return '';
-  if (status.some(({ counts }) => counts.waiting > 0)) return 'waiting';
+  if (status.some(({ counts, asking }) => asking || counts.waiting > 0)) return 'waiting';
   return unreadCompletion ? 'finished' : '';
 }
 
