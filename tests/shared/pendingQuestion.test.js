@@ -24,12 +24,14 @@ function claude(t) {
   const dir = path.join(home, '.claude', 'projects', 'p');
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, 'abc.jsonl');
-  return (...records) => {
+  const read = (at, ...records) => {
     fs.appendFileSync(file, records.map((r) => JSON.stringify(r) + '\n').join(''));
+    fs.utimesSync(file, new Date(now), new Date(now));
     const periods = { today: { sessions: { 'claude:abc': { client: 'claude', sessionId: 'abc', totalTokens: 1, lastUsedAt: new Date(now).toISOString() } } } };
     applySessionMetadata(periods, home, { now, env: {}, resolveProjects: false });
-    return live.sessionActivityState(periods.today.sessions['claude:abc'], now);
+    return live.sessionActivityState(periods.today.sessions['claude:abc'], at);
   };
+  return Object.assign((...records) => read(now, ...records), { later: (ms) => read(now + ms) });
 }
 
 test('only a closing question mark is a question', () => {
@@ -49,14 +51,34 @@ test('Claude waits on a question tool until it is answered', (t) => {
   }
 });
 
-test('Claude waits on a closing question and on the next-step box until the next prompt', (t) => {
+test('Claude waits on a closing question and on a blocking next-step box until the next prompt', (t) => {
   const text = claude(t);
   assert.equal(text(prompt(), say('Quer que eu publique?')), 'waiting');
   assert.equal(text(prompt()), 'running');
   assert.equal(text(say('Publicado.')), 'ended');
   const box = claude(t);
-  assert.equal(box(prompt(), tool('mcp__ccd_turn__wrap_up', { ask: 'Commit?' }), result(), say('Feito.')), 'waiting');
+  assert.equal(box(prompt(), tool('mcp__ccd_turn__wrap_up', { ask: 'Onde abro?', blocked: true }), result(), say('Feito.')), 'waiting');
   assert.equal(box(prompt(), tool('mcp__ccd_turn__wrap_up', { recap: 'ok' }), result(), say('Feito.')), 'ended');
+});
+
+test('an optional next-step question leaves the chat finished', (t) => {
+  const read = claude(t);
+  assert.equal(read(prompt(), tool('mcp__ccd_turn__wrap_up', { ask: 'Arquivar?' }), result(), say('Pronto.')), 'ended');
+  // The box has the last word over a question mark in the closing message.
+  assert.equal(read(say('Quer que eu arquive?')), 'ended');
+});
+
+test('only a chat that cannot go on stays amber past the activity window', (t) => {
+  const late = live.RUNNING_WINDOW_MS + 1;
+  const text = claude(t);
+  assert.equal(text(prompt(), say('Quer que eu publique?')), 'waiting');
+  assert.equal(text.later(late), 'idle');
+  for (const stuck of [tool('AskUserQuestion'), tool('mcp__ccd_turn__wrap_up', { ask: 'Onde?', blocked: true })]) {
+    const read = claude(t);
+    read(prompt(), stuck);
+    assert.equal(read.later(late), 'waiting');
+    assert.equal(read.later(live.PENDING_INPUT_WINDOW_MS + 1), 'idle');
+  }
 });
 
 test('Codex waits when its final message asks', (t) => {

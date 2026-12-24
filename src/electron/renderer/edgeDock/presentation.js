@@ -555,7 +555,7 @@
       // re-project a cell that still counted the row and carry no next expiry for
       // it, leaving that reading on screen until the next real push.
       const window = sessionActivityState(row, now) === 'waiting'
-        ? sessionLive.PENDING_INPUT_WINDOW_MS : sessionLive.RUNNING_WINDOW_MS;
+        ? sessionLive.pendingInputWindowMs(row) : sessionLive.RUNNING_WINDOW_MS;
       const expiry = last + window + 1;
       if (expiry <= now) continue;
       if (!soonest || expiry < soonest) soonest = expiry;

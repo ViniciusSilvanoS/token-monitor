@@ -140,6 +140,12 @@
   // A question waits on a person, who may be away far longer than a model turn.
   const PENDING_INPUT_WINDOW_MS = 12 * 60 * 60 * 1000;
 
+  // An open turn is stuck until the user answers. A finished one that closed on
+  // a question is only fresh for as long as any other finished turn.
+  function pendingInputWindowMs(session) {
+    return session?.turnEnded === true ? RUNNING_WINDOW_MS : PENDING_INPUT_WINDOW_MS;
+  }
+
   // The clients whose transcripts say a question is still unanswered.
   function isPendingInputClient(client) {
     return client === 'codex' || client === 'claude';
@@ -235,7 +241,7 @@
     if (isArchivedSession(session)) return 'idle';
     const last = timestampMs(session?.lastUsedAt);
     const pending = isPendingInputClient(session?.client) && session.waitingForInput === true
-      && last > 0 && nowMs(now) - last <= PENDING_INPUT_WINDOW_MS;
+      && last > 0 && nowMs(now) - last <= pendingInputWindowMs(session);
     // An idle registry reading is what a session with an open question looks
     // like from outside the transcript, so it does not answer the question.
     if (liveActivityExpiryAt(session, now) && !(pending && session.liveActivity.state === 'idle')) {
@@ -390,6 +396,7 @@
     LIVE_ACTIVITY_TTL_MS,
     PENDING_INPUT_WINDOW_MS,
     isPendingInputClient,
+    pendingInputWindowMs,
     normalizeLiveActivity,
     normalizeReasoningEffort,
     isSessionReasoningEffortClient,
