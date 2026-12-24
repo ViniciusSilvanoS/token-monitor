@@ -292,7 +292,7 @@ const MAX_PENDING_QUESTIONS = 32;
 // A new prompt or an interrupt answers, or dismisses, whatever was asked.
 function clearPendingQuestions(state) {
   state.pendingQuestions = [];
-  state.askedInBox = false;
+  state.nextStepBox = '';
   state.askedInText = false;
 }
 
@@ -314,7 +314,8 @@ function applyQuestions(state, entry) {
       if (QUESTION_TOOLS.has(block.name)) {
         state.pendingQuestions = [...state.pendingQuestions, block.id].slice(-MAX_PENDING_QUESTIONS);
       } else if (/__wrap_up$/.test(String(block.name))) {
-        state.askedInBox = Boolean(block.input?.ask);
+        // Without `blocked` its question is an optional follow-up to finished work.
+        state.nextStepBox = block.input?.ask && block.input.blocked === true ? 'blocked' : 'optional';
       }
     } else if (block?.type === 'text' && String(block.text || '').trim()) {
       state.askedInText = endsWithQuestion(block.text);
@@ -322,11 +323,18 @@ function applyQuestions(state, entry) {
   }
 }
 
+// The chat cannot go on without an answer, as opposed to having finished with
+// a question the user may well ignore.
+function isBlockedOnUser(state) {
+  return state.pendingQuestions.length > 0 || state.nextStepBox === 'blocked';
+}
+
 function isWaitingForInput(state) {
   // A closing question only counts once the turn has stopped on it.
   const stopped = Boolean(state.stopReason) && state.stopReason !== 'tool_use';
-  return state.pendingQuestions.length > 0 || state.askedInBox === true
-    || (stopped && state.askedInText === true);
+  // The box states outright whether the user is needed, so it settles the turn;
+  // the closing text is only read for a turn that had none.
+  return isBlockedOnUser(state) || (stopped && !state.nextStepBox && state.askedInText === true);
 }
 
 function applyMetadataLine(state, line) {
@@ -481,7 +489,7 @@ function emptyIndex() {
     stopReason: '',
     userSinceStop: false,
     pendingQuestions: [],
-    askedInBox: false,
+    nextStepBox: '',
     askedInText: false,
     localCommandCaveat: false,
     trailing: Buffer.alloc(0),
@@ -673,7 +681,7 @@ function readSessionTitle(filePath, deps = {}) {
         stopReason: cached.stopReason || '',
         userSinceStop: cached.userSinceStop === true,
         pendingQuestions: cached.pendingQuestions || [],
-        askedInBox: cached.askedInBox === true,
+        nextStepBox: cached.nextStepBox || '',
         askedInText: cached.askedInText === true,
         localCommandCaveat: cached.localCommandCaveat === true,
         ...(Object.hasOwn(cached, 'latestModel') ? { latestModel: cached.latestModel } : {}),
@@ -889,7 +897,8 @@ function resolveSessionMetadata(sessionIds, context) {
     // model was generating. `undefined` is reserved for "no evidence".
     const index = (deps.claudeMetadataDeps?.cache || titleCache).get(filePath);
     const turnEnded = index?.stopReason
-      ? index.stopReason !== 'tool_use' && index.userSinceStop !== true : undefined;
+      // A turn stopped on a question it needs answered is still open.
+      ? index.stopReason !== 'tool_use' && index.userSinceStop !== true && !isBlockedOnUser(index) : undefined;
     const sessionContext = shouldReadSessionContext(meta.lastUsedAt, context.now) && index?.contextObserved
       ? normalizeSessionContext(index) || { contextTokens: 0, contextWindow: 0 } : undefined;
     result.set(sessionId, {

@@ -159,6 +159,7 @@ test('Codex pending questions respect the pending-input window, completion and a
   assert.equal(live.sessionActivityState(session(), now + live.RUNNING_WINDOW_MS + 1), 'waiting');
   assert.equal(live.sessionActivityState(session(), now + live.PENDING_INPUT_WINDOW_MS + 1), 'idle');
   assert.equal(live.sessionActivityState(session({ turnEnded: true }), now), 'waiting');
+  assert.equal(live.sessionActivityState(session({ turnEnded: true }), now + live.RUNNING_WINDOW_MS + 1), 'idle');
   assert.equal(live.sessionActivityState(session({ turnEnded: true, waitingForInput: false }), now), 'ended');
   for (const flag of ['archived', 'deleted', 'sourceDeleted']) {
     assert.equal(live.sessionActivityState(session({ [flag]: true }), now), 'idle');
