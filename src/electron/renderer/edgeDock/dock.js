@@ -1604,10 +1604,6 @@ root.addEventListener('animationend', (event) => {
   if (event.animationName === 'edge-dock-rail-in') root.classList.remove('is-revealing');
 });
 
-function applyRailControlProgress(progress = 0) {
-  root.style.setProperty('--rail-control-progress', String(progress));
-}
-
 // Opt-in (edgeDockHandleTint): the dock takes the colour of the state that wants
 // the user most, so a finished or waiting tool is seen without reading the counts.
 // The handle and the rail answer alike, collapsed or open.
@@ -1625,11 +1621,9 @@ function applyStatusTint(status, unreadCompletion) {
 
 function renderRail(payload) {
   root.dataset.side = payload.side;
-  applyRailControlProgress(payload.controlProgress);
   applyStatusTint(appearance().edgeDockRunningIndicatorEnabled === false ? [] : presentation.handleStatus(payload.cells),
     appearance().edgeDockRunningIndicatorEnabled !== false && payload.unreadCompletion);
   root.classList.toggle('is-always', payload.always === true);
-  root.classList.toggle('is-rail-hovered', payload.hovered === true);
   // Stats arrive every few seconds and each one re-renders this surface, so the
   // slide belongs to the reveal rather than to every payload that follows it: the
   // count moves only on a real reveal, and this plays when it has moved on.
@@ -1643,35 +1637,6 @@ function renderRail(payload) {
     railNode = el('div', 'edge-dock-rail');
     contentLayer.append(railNode);
     bindRailGestures(railNode);
-  }
-  let controls = contentLayer.querySelector('.edge-dock-controls');
-  if (!controls && typeof bridge.control === 'function') {
-    controls = el('div', 'edge-dock-controls');
-    for (const action of ['pin', 'close']) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = `edge-dock-control-${action}`;
-      const icon = el('span', `edge-dock-control-icon is-${action}`);
-      icon.setAttribute('aria-hidden', 'true');
-      button.append(icon);
-      button.addEventListener('pointerdown', event => event.stopPropagation());
-      button.addEventListener('click', event => { event.stopPropagation(); bridge.control(action); });
-      controls.append(button);
-    }
-    contentLayer.append(controls);
-  }
-  if (controls) {
-    const pinned = payload.pinned === true;
-    controls.classList.toggle('is-pinned', pinned);
-    const pin = controls.querySelector('.edge-dock-control-pin');
-    const close = controls.querySelector('.edge-dock-control-close');
-    const pinLabel = t(pinned ? 'settings.tools.unpinClient' : 'settings.tools.pinClient', { name: 'Dock' });
-    const closeLabel = t('subscriptions.summary.close');
-    pin.title = pinLabel;
-    pin.setAttribute('aria-label', pinLabel);
-    pin.setAttribute('aria-pressed', String(pinned));
-    close.title = closeLabel;
-    close.setAttribute('aria-label', closeLabel);
   }
   const layout = payload.cellLayout || null;
   railNode.classList.toggle('is-compact', layout?.compact === true);
@@ -2869,24 +2834,6 @@ function scheduleSelfRepaint() {
     scheduleSelfRepaint();
   }, delay);
 }
-bridge.onRailHover?.(({ hovered }) => {
-  if (surface !== 'rail') return;
-  if (state.payload) state.payload.hovered = hovered === true;
-  root.classList.toggle('is-rail-hovered', hovered === true);
-});
-bridge.onRailLayout?.(({ progress, cellLayout }) => {
-  if (surface !== 'rail' || !state.payload) return;
-  state.payload.controlProgress = progress;
-  state.payload.cellLayout = cellLayout;
-  applyRailControlProgress(progress);
-  if (!railNode || !cellLayout) return;
-  for (const node of railNode.children) {
-    const index = Number(node.dataset.index);
-    if (cellLayout.tops[index] === undefined) continue;
-    node.style.top = `${cellLayout.tops[index]}px`;
-    node.style.height = `${cellLayout.heights[index]}px`;
-  }
-});
 bridge.onVisibility?.((payload) => {
   const hidden = payload?.hidden === true;
   root.classList.toggle('is-surface-hidden', hidden);
