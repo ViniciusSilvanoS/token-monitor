@@ -325,7 +325,7 @@
         // re-derives the state at paint time and needs the boundary to do it.
         turnEnded: session.turnEnded,
         liveActivity: session.liveActivity || null,
-        waitingForInput: session.client === 'codex' && session.waitingForInput === true,
+        waitingForInput: sessionLive.isPendingInputClient(session.client) && session.waitingForInput === true,
         // The archive flags ride along for the same reason, and their absence was a
         // real bug: `sessionActivityState()` reads them first, so a projection that
         // dropped them let an archived row - idle by definition, whatever its
@@ -524,7 +524,14 @@
   function handleStatus(cells, now = Date.now()) {
     return (cells || [])
       .filter(cell => cell?.kind === 'provider' && Array.isArray(cell.sessions))
-      .map(cell => ({ provider: cell.provider, counts: sessionStateCounts(cell, now) }))
+      .map(cell => {
+        const counts = sessionStateCounts(cell, now);
+        // A group reads as running while any member works, which would hide
+        // another member's open question from the dock's colour.
+        const asking = counts.waiting === 0
+          && sessionMembers(cell.sessions).some(row => sessionActivityState(row, now) === 'waiting');
+        return { provider: cell.provider, counts, ...(asking ? { asking } : {}) };
+      })
       .filter(({ provider, counts }) => HANDLE_PROVIDERS.has(provider)
         || counts.waiting + counts.running + counts.finished > 0);
   }
@@ -547,7 +554,9 @@
       // `last + window` is still running; a caller that woke exactly then would
       // re-project a cell that still counted the row and carry no next expiry for
       // it, leaving that reading on screen until the next real push.
-      const expiry = last + sessionLive.RUNNING_WINDOW_MS + 1;
+      const window = sessionActivityState(row, now) === 'waiting'
+        ? sessionLive.PENDING_INPUT_WINDOW_MS : sessionLive.RUNNING_WINDOW_MS;
+      const expiry = last + window + 1;
       if (expiry <= now) continue;
       if (!soonest || expiry < soonest) soonest = expiry;
     }

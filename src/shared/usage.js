@@ -3,7 +3,7 @@
 const { isSessionActivityClient } = require('./sessionActivityProviders');
 
 const PERIODS = ['today', 'month', 'allTime'];
-const { normalizeLiveActivity, normalizeReasoningEffort, isSessionReasoningEffortClient, canReplaceLiveActivity, sessionWithActivity } = require('./sessionLive');
+const { normalizeLiveActivity, normalizeReasoningEffort, isSessionReasoningEffortClient, isPendingInputClient, canReplaceLiveActivity, sessionWithActivity } = require('./sessionLive');
 const { aggregateLimits, normalizeLimitsSummary } = require('./limits/core');
 const { normalizeClientHealth } = require('./clientHealth');
 const { normalizeDeviceKind } = require('./deviceKind');
@@ -812,7 +812,7 @@ function mergeSession(target, source, now) {
   }
   // Question state follows transcript activity. At equal timestamps a cleared
   // request wins, preventing an older period from resurrecting an answered call.
-  if (source.client === 'codex' && typeof source.waitingForInput === 'boolean') {
+  if (isPendingInputClient(source.client) && typeof source.waitingForInput === 'boolean') {
     if (sourceLastUsed > targetLastUsed || (sourceLastUsed === targetLastUsed
       && (target.waitingForInput !== false || source.waitingForInput === false))) {
       target.waitingForInput = source.waitingForInput;
@@ -939,7 +939,7 @@ function normalizeSession(input, fallbackKey) {
   // when the same session arrives from a source that had no evidence.
   if (input.turnEnded === true) session.turnEnded = true;
   else if (input.turnEnded === false) session.turnEnded = false;
-  if (client === 'codex' && typeof input.waitingForInput === 'boolean') {
+  if (isPendingInputClient(client) && typeof input.waitingForInput === 'boolean') {
     session.waitingForInput = input.waitingForInput;
   }
   if (isSessionActivityClient(client)) {

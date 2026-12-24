@@ -7,7 +7,6 @@ ipcRenderer.on('window:mainHibernated', () => webFrame.clearCache());
 // The dock is a glance surface floating over other apps, so its renderer gets a
 // deliberately narrow bridge for pushed readings and dock actions and reports.
 contextBridge.exposeInMainWorld('tokenMonitorEdgeDock', {
-  control: (action) => ipcRenderer.send('edgeDock:control', action),
   ready: () => ipcRenderer.send('edgeDock:ready'),
   click: (cellIndex) => ipcRenderer.send('edgeDock:click', { cellIndex }),
   pointer: () => ipcRenderer.send('edgeDock:pointer'),
@@ -72,16 +71,6 @@ contextBridge.exposeInMainWorld('tokenMonitorEdgeDock', {
     const listener = (_event, payload) => { try { callback(payload); } catch (_) {} };
     ipcRenderer.on('edgeDock:visibility', listener);
     return () => ipcRenderer.removeListener('edgeDock:visibility', listener);
-  },
-  onRailHover: (callback) => {
-    const listener = (_event, payload) => { try { callback(payload); } catch (_) {} };
-    ipcRenderer.on('edgeDock:railHover', listener);
-    return () => ipcRenderer.removeListener('edgeDock:railHover', listener);
-  },
-  onRailLayout: (callback) => {
-    const listener = (_event, payload) => { try { callback(payload); } catch (_) {} };
-    ipcRenderer.on('edgeDock:railLayout', listener);
-    return () => ipcRenderer.removeListener('edgeDock:railLayout', listener);
   },
   // Plugin cells: which views this window shows, and their resolved content.
   setPluginDemand: (refs) => ipcRenderer.send('edgeDock:pluginDemand', { refs }),

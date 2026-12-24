@@ -5206,16 +5206,6 @@ function ensureEdgeDockController() {
       if (isAllowedExternalUrl(CODEX_RESET_FORECAST_SOURCE_URL)) void shell.openExternal(CODEX_RESET_FORECAST_SOURCE_URL);
     },
     // The same setting the widget's rate readout toggles, so both stay in step.
-    onDockControl: (action) => {
-      if (action === 'pin') setEdgeDockFromMenu({ edgeDockMode: settings.edgeDockMode === 'always' ? 'autoHide' : 'always' });
-      if (action === 'close') {
-        if (!shouldCreateTray(settings)) {
-          settings.showTrayIcon = true;
-          ensureTray();
-        }
-        setEdgeDockFromMenu({ edgeDockEnabled: false });
-      }
-    },
     onToggleRateMode: toggleDockRateMode,
     onPlacementChange: ({ side, offset, displayId, floatingX }, { allDisplays }) => {
       if (allDisplays) {

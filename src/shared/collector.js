@@ -94,7 +94,7 @@ const { kimiWorkSessionsRoots } = require('./providers/kimi/sessionMetadata');
 const { activityBaseline } = require('./usage/activityBaseline');
 const { sessionActivityProvidersFor, refreshSessionActivity } = require('./sessionActivityRegistry');
 const { isSessionActivityClient } = require('./sessionActivityProviders');
-const { normalizeReasoningEffort, isSessionReasoningEffortClient } = require('./sessionLive');
+const { normalizeReasoningEffort, isSessionReasoningEffortClient, isPendingInputClient } = require('./sessionLive');
 const { readT3Activities } = require('./t3/sessionActivity');
 const { revokeT3SessionLinks, supportsT3SessionClient } = require('./t3/sessionIdentity');
 const { createProcessStartBatch } = require('./processStarts');
@@ -760,7 +760,7 @@ function propagateTodayProjects(today, periods, titleMetadata = {}) {
       } else {
         delete target.turnEnded;
       }
-      if (session.client === 'codex' && typeof session.waitingForInput === 'boolean') {
+      if (isPendingInputClient(session.client) && typeof session.waitingForInput === 'boolean') {
         target.waitingForInput = session.waitingForInput;
       }
       if (session.startedAt && (!target.startedAt || Date.parse(session.startedAt) < Date.parse(target.startedAt))) {

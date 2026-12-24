@@ -7,7 +7,7 @@ const os = require('node:os');
 const { hashKey } = require('./hashKey');
 const { resolveProjectRoot } = require('./projectRoot');
 const { normalizeSessionContext, shouldReadSessionContext } = require('./sessionContext');
-const { normalizeReasoningEffort, isSessionReasoningEffortClient } = require('./sessionLive');
+const { normalizeReasoningEffort, isSessionReasoningEffortClient, isPendingInputClient } = require('./sessionLive');
 const claudeSessionMetadata = require('./providers/claude/sessionMetadata');
 const antigravitySessionMetadata = require('./providers/antigravity/sessionMetadata');
 const catpawSessionMetadata = require('./providers/catpaw/sessionMetadata');
@@ -578,7 +578,7 @@ function applySessionMetadata(periods, home, deps = {}) {
       if (isSessionReasoningEffortClient(session.client) && Object.prototype.hasOwnProperty.call(meta, 'reasoningEffort')) {
         session.reasoningEffort = normalizeReasoningEffort(meta.reasoningEffort);
       }
-      if (session.client === 'codex' && typeof meta.waitingForInput === 'boolean') {
+      if (isPendingInputClient(session.client) && typeof meta.waitingForInput === 'boolean') {
         session.waitingForInput = meta.waitingForInput;
       }
       // The three states mean different things and are copied as they are:

@@ -23,6 +23,7 @@ const fs = require('node:fs');
 const { isCompressedCodexTranscript, readCompressedCodexTranscript } = require('./transcript');
 const { normalizeSessionContext } = require('../../sessionContext');
 const { normalizeReasoningEffort } = require('../../sessionLive');
+const { endsWithQuestion } = require('../../pendingQuestion');
 
 const TAIL_READ_BUDGETS = [256 * 1024, 1024 * 1024];
 const TURN_READ_MAX_BYTES = 8 * 1024 * 1024;
@@ -73,10 +74,12 @@ function applyLine(state, line, position, contextStart) {
   if (payload.type === 'task_complete' || payload.type === 'turn_aborted') {
     state.turnEnded = true;
     state.pendingInputCalls.clear();
+    state.askedInText = payload.type === 'task_complete' && endsWithQuestion(payload.last_agent_message);
   } else if (payload.type === 'task_started') {
     state.reasoningEffort = null;
     state.turnEnded = false;
     state.pendingInputCalls.clear();
+    state.askedInText = false;
   }
   // Track protocol identity only. Error results retire a request just like an
   // answer; neither question text nor collaboration mode determines waiting.
@@ -87,6 +90,10 @@ function applyLine(state, line, position, contextStart) {
   } else if (callId && payload.type === 'function_call_output') {
     state.pendingInputCalls.delete(callId);
   }
+}
+
+function isWaitingForInput(state) {
+  return state.askedInText === true || (state.turnEnded !== true && state.pendingInputCalls.size > 0);
 }
 
 function consumeBytes(state, chunk, start, contextStart) {
@@ -136,7 +143,7 @@ function readCodexSessionState(filePath, deps = {}) {
       }
       if (!state.droppingLine) applyLine(state, state.trailing, bytes.length - state.trailing.length, contextStart);
       Object.assign(state, { identity, size: stat.size, mtimeMs: stat.mtimeMs,
-        waitingForInput: state.turnEnded !== true && state.pendingInputCalls.size > 0 });
+        waitingForInput: isWaitingForInput(state) });
       if (cache.size >= 512 && !cache.has(filePath)) cache.delete(cache.keys().next().value);
       cache.set(filePath, state);
       return state;
@@ -184,7 +191,7 @@ function readCodexSessionState(filePath, deps = {}) {
     // a later append can finish a partial record.
     if (!state.droppingLine) applyLine(state, state.trailing, stat.size - state.trailing.length, contextStart);
     Object.assign(state, { identity, size: stat.size, mtimeMs: stat.mtimeMs,
-      waitingForInput: state.turnEnded !== true && state.pendingInputCalls.size > 0 });
+      waitingForInput: isWaitingForInput(state) });
     if (cache.size >= 512 && !cache.has(filePath)) cache.delete(cache.keys().next().value);
     cache.set(filePath, state);
     return state;

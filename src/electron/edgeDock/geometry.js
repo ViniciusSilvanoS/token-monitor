@@ -17,7 +17,6 @@ const EDGE_DOCK_METRICS = Object.freeze({
   shoulder: 28,
   railRadius: 20,
   padding: 4,
-  controlHeight: 28,
   cellHeight: 70,
   // Floor for the compressed density used when every cell cannot fit at full
   // height; below it the rail clips its last cells rather than shrinking rings
@@ -225,14 +224,14 @@ function naturalHeight(kind, metrics, compact) {
 // past that the rail is clipped by the work area rather than shrunk further.
 function edgeDockCellLayout(workArea, cellKinds, metrics = EDGE_DOCK_METRICS) {
   const kinds = cellKindsFrom(cellKinds);
-  const chrome = metrics.shoulder * 2 + metrics.padding * 2 + metrics.controlHeight;
+  const chrome = metrics.shoulder * 2 + metrics.padding * 2;
   const measure = (compact) => kinds.reduce((sum, kind) => sum + naturalHeight(kind, metrics, compact), 0)
     + Math.max(0, kinds.length - 1) * metrics.cellGap;
   const available = workArea ? workArea.height - metrics.screenMargin * 2 - chrome : Infinity;
   const compact = measure(false) > available;
   const heights = kinds.map((kind) => naturalHeight(kind, metrics, compact));
   const tops = [];
-  let cursor = metrics.shoulder + metrics.padding + metrics.controlHeight;
+  let cursor = metrics.shoulder + metrics.padding;
   for (const height of heights) {
     tops.push(cursor);
     cursor += height + metrics.cellGap;

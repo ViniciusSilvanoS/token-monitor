@@ -148,15 +148,18 @@ test('Codex question state normalizes and merges by transcript time, with cleari
   assert.equal(usage.mergePeriods(period(waiting), period(unknown)).sessions['codex:test'].waitingForInput, true);
   const normalized = usage.normalizeDeviceRecord({ deviceId: 'test', today: { sessions: { 'codex:test': waiting } } });
   assert.equal(normalized.periods.today.sessions['codex:test'].waitingForInput, true);
-  assert.equal(period(session({ client: 'claude' })).sessions['claude:test'].waitingForInput, undefined);
+  assert.equal(period(session({ client: 'claude' })).sessions['claude:test'].waitingForInput, true);
+  assert.equal(period(session({ client: 'other' })).sessions['other:test'].waitingForInput, undefined);
   assert.equal(period(session({ waitingForInput: 'true' })).sessions['codex:test'].waitingForInput, undefined);
 });
 
-test('Codex pending questions respect the existing activity window, completion and archive suppression', () => {
+test('Codex pending questions respect the pending-input window, completion and archive suppression', () => {
   assert.equal(live.sessionActivityState(session(), now), 'waiting');
   assert.equal(live.isRunningSession(session(), now), false);
-  assert.equal(live.sessionActivityState(session(), now + live.RUNNING_WINDOW_MS + 1), 'idle');
-  assert.equal(live.sessionActivityState(session({ turnEnded: true }), now), 'ended');
+  assert.equal(live.sessionActivityState(session(), now + live.RUNNING_WINDOW_MS + 1), 'waiting');
+  assert.equal(live.sessionActivityState(session(), now + live.PENDING_INPUT_WINDOW_MS + 1), 'idle');
+  assert.equal(live.sessionActivityState(session({ turnEnded: true }), now), 'waiting');
+  assert.equal(live.sessionActivityState(session({ turnEnded: true, waitingForInput: false }), now), 'ended');
   for (const flag of ['archived', 'deleted', 'sourceDeleted']) {
     assert.equal(live.sessionActivityState(session({ [flag]: true }), now), 'idle');
   }
@@ -171,7 +174,7 @@ test('Codex waiting reaches session rows and Dock projection without counting as
     assert.equal(rows[0].waitingForInput, true);
     assert.equal(presentation.waitingSessionSummary(rows, now).count, 1);
     assert.equal(presentation.runningSessionSummary(rows, now).count, 0);
-    assert.equal(presentation.nextRunningExpiryAt(rows, now), now + live.RUNNING_WINDOW_MS + 1);
+    assert.equal(presentation.nextRunningExpiryAt(rows, now), now + live.PENDING_INPUT_WINDOW_MS + 1);
     assert.equal(sessionRows.sessionRowsForPeriod(period(session()), { now: new Date(now) })[0].activityState, 'waiting');
   } finally { Date.now = saved; }
 });

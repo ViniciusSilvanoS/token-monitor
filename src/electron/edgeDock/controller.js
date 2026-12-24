@@ -273,7 +273,6 @@ function createDisplayDock(deps, fixedDisplay) {
     onRefreshLimits,
     // A quota row's own refresh button on the card: (providerId, account).
     onRefreshLimitAccount,
-    onDockControl,
     readLimitHistory,
     rememberLimitHistoryWindow,
     // The limits probes in flight, so the card's rows can spin for a refresh
@@ -324,8 +323,6 @@ function createDisplayDock(deps, fixedDisplay) {
   let bubbleReveal = 0;
   let railVisible = false;
   let pointerOnRail = false;
-  let railControlProgress = 0;
-  let railControlTimer = null;
   let pointerOnStatus = false;
   const acknowledgedCompletions = new Set();
 
@@ -556,25 +553,12 @@ function createDisplayDock(deps, fixedDisplay) {
     const m = scaled.metrics;
     const bmScale = previewBubbleScale ?? edgeDockBubbleScale(settings(), scale);
     const historyAnchor = bubblePlaced?.cellId === cells[bubbleCell]?.id ? bubblePlaced?.historyAnchor : undefined;
-    const controlHeight = Math.round(m.controlHeight * railControlProgress);
     const { x, y, width, height: workHeight } = workArea;
     const bounds = current.bounds;
     const key = [current.id, x, y, width, workHeight, bounds?.x, bounds?.y, bounds?.width, bounds?.height,
-      dockSide, offset, floatingX, scale, bmScale, controlHeight, handleGrowth, bubbleCell, bubbleHeight, historyAnchor].join('|');
+      dockSide, offset, floatingX, scale, bmScale, handleGrowth, bubbleCell, bubbleHeight, historyAnchor].join('|');
     if (layoutCache?.key === key && layoutCache.kinds === kinds && layoutCache.peekStatus === peekStatus) return layoutCache.value;
-    // Keep the cells stationary when the hover toolbar opens above them.
-    // The resting rail has no toolbar space; clamp the expanded rail to the
-    // work area when there is insufficient room above it.
-    const restingRail = edgeDockRailBounds({ workArea, side: dockSide, offset, floatingX,
-      cellKinds: cellKinds(), metrics: { ...m, controlHeight: 0 } });
-    const rail = controlHeight
-      ? edgeDockRailBounds({ workArea, side: dockSide, offset, floatingX, cellKinds: cellKinds(), metrics: { ...m, controlHeight } })
-      : restingRail;
-    if (controlHeight) {
-      const minY = workArea.y + m.screenMargin;
-      const maxY = workArea.y + workArea.height - rail.height - m.screenMargin;
-      rail.y = Math.round(Math.max(minY, Math.min(maxY, restingRail.y - controlHeight)));
-    }
+    const rail = edgeDockRailBounds({ workArea, side: dockSide, offset, floatingX, cellKinds: cellKinds(), metrics: m });
     const side = floatingX === null ? dockSide : rail.x + rail.width / 2 < workArea.x + workArea.width / 2 ? 'left' : 'right';
     const cardSpace = side === 'left' ? workArea.x + workArea.width - rail.x - rail.width : rail.x - workArea.x;
     const bm = scaledEdgeDockMetrics(bmScale);
@@ -890,9 +874,6 @@ function createDisplayDock(deps, fixedDisplay) {
         unreadCompletion: hasUnreadCompletion(),
         focusCellId: bubbleCell !== null ? cells[bubbleCell]?.id || null : null,
         always: alwaysVisible(),
-        pinned: normalizeEdgeDockMode(settings().edgeDockMode) === 'always',
-        hovered: pointerOnRail,
-        controlProgress: railControlProgress,
         // The renderer plays the entrance when this count moves on, so a push that
         // only repaints an already-visible rail does not replay it. It is a count
         // rather than `railVisible` because only the reveal renders: the page would
@@ -1106,9 +1087,6 @@ function createDisplayDock(deps, fixedDisplay) {
   function destroyWindows() {
     clearTimeout(bubbleIdleTimer);
     bubbleIdleTimer = null;
-    clearInterval(railControlTimer);
-    railControlTimer = null;
-    railControlProgress = 0;
     spendTooltip.close();
     cancelBubbleMotion();
     bubbleFrame = null;
@@ -1306,7 +1284,7 @@ function createDisplayDock(deps, fixedDisplay) {
         syncPeekPointer();
       }
     }
-    if (surface === 'rail' && (railMotion || railUnfurl || railControlTimer !== null) || surface === 'bubble' && bubbleMotion) {
+    if (surface === 'rail' && (railMotion || railUnfurl) || surface === 'bubble' && bubbleMotion) {
       // Geometry frames must not rebuild card content or remeasure plugins.
       lastSent[surface] = '';
       send(surface, 'edgeDock:shapeFrame', { shape: shapes[surface], side });
@@ -1521,31 +1499,6 @@ function createDisplayDock(deps, fixedDisplay) {
     if (railVisible) syncRefresh(current);
     if (bubbleCell !== null) placeBubble();
     return current.displayId;
-  }
-
-  function animateRailControls(visible) {
-    clearInterval(railControlTimer);
-    railControlTimer = null;
-    const from = railControlProgress;
-    const to = visible ? 1 : 0;
-    const started = Date.now();
-    const duration = 220 * Math.abs(to - from);
-    const frame = () => {
-      const elapsed = prefersReducedMotion() || !duration ? 1 : Math.min(1, (Date.now() - started) / duration);
-      const eased = elapsed * elapsed * (3 - 2 * elapsed);
-      railControlProgress = from + (to - from) * eased;
-      const current = layout();
-      positionRail(current);
-      if (ready.rail && current) send('rail', 'edgeDock:railLayout', {
-        progress: railControlProgress, cellLayout: pageCellLayout(current.rail.cells)
-      });
-      if (elapsed === 1) {
-        clearInterval(railControlTimer);
-        railControlTimer = null;
-      }
-    };
-    if (prefersReducedMotion() || !duration) frame();
-    else railControlTimer = setInterval(frame, FADE_STEP_MS);
   }
 
   function revealRail(withHaptic = false) {
@@ -1815,13 +1768,7 @@ function createDisplayDock(deps, fixedDisplay) {
         updateCompletionAcknowledgement((!revealed && peekMode === 'handle' && input.inPeek)
           || (revealed && rectContains(current.rail, point)));
         const enteredRail = input.inRail && !pointerOnRail;
-        const hoverRail = input.inRail || (pointerOnRail && revealed && rectContains(current.overshoot, point));
-        if (hoverRail !== pointerOnRail) {
-          pointerOnRail = hoverRail;
-          if (ready.rail) send('rail', 'edgeDock:railHover', { hovered: pointerOnRail });
-          animateRailControls(pointerOnRail);
-          render('rail');
-        }
+        pointerOnRail = input.inRail;
         // Use the existing hover delay to prepare the card. A direct click
         // can also reach showBubble before the first poll.
         if (enteredRail) loadSurfacePage('bubble');
@@ -1885,7 +1832,7 @@ function createDisplayDock(deps, fixedDisplay) {
       grabOffsetX: drag.grabOffsetX * scale,
       grabOffsetY: drag.grabOffsetY * scale,
       cellKinds: cellKinds(),
-      metrics: { ...scaledEdgeDockMetrics(scale), controlHeight: Math.round(scaledEdgeDockMetrics(scale).controlHeight * railControlProgress) }
+      metrics: scaledEdgeDockMetrics(scale)
     });
     if (!next) return;
     next.displayId = normalizeEdgeDockDisplayId(targetDisplay?.id);
@@ -1957,9 +1904,6 @@ function createDisplayDock(deps, fixedDisplay) {
     // click on the peek handle reveals the rail; a click on a cell opens its
     // card at once; a click on the live-rate readout switches tok/s and TPM,
     // the same toggle the widget's own rate readout offers.
-    ipc.on('edgeDock:control', (event, action) => {
-      if (surfaceFor(event.sender) === 'rail' && ['pin', 'close'].includes(action)) onDockControl?.(action);
-    });
     ipc.on('edgeDock:click', (event, payload) => {
       const surface = surfaceFor(event.sender);
       if (surface === 'peek') {
