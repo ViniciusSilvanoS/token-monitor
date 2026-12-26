@@ -231,7 +231,7 @@ async function readClaudeCredentials(deps = {}) {
         fileShape,
         identity: `path:${candidate.identityLabel}:${oauth?.subscriptionType || ''}:${oauth?.rateLimitTier || ''}`
       });
-      if (credentials) return credentials;
+      if (credentials) return await withUnsavedClaudeRefresh(credentials, deps);
     } catch (error) {
       if (error.code !== 'ENOENT') continue;
     }
@@ -635,15 +635,35 @@ async function refreshClaudeAccessToken(refreshToken, deps = {}) {
   }
 }
 
-async function writeClaudeCredentials(filePath, fileShape, updated, deps = {}) {
+// Windows refuses to replace a file while another process has it open. Claude
+// Code and antivirus scanners read this one often, but only for a moment.
+const CLAUDE_CREDENTIAL_RENAME_DELAYS_MS = [50, 100, 200, 400, 800];
+
+async function replaceClaudeCredentialFile(tmpPath, filePath, deps = {}) {
+  const rename = deps.rename || fs.promises.rename;
+  const sleep = deps.sleep || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await rename(tmpPath, filePath);
+    } catch (error) {
+      if (!['EPERM', 'EACCES', 'EBUSY'].includes(error?.code)
+        || attempt >= CLAUDE_CREDENTIAL_RENAME_DELAYS_MS.length) throw error;
+      await sleep(CLAUDE_CREDENTIAL_RENAME_DELAYS_MS[attempt]);
+    }
+  }
+}
+
+// Returns 'superseded' when the file no longer holds the login that was
+// refreshed: someone signed in again, and their login must not be overwritten.
+async function writeClaudeCredentials(filePath, fileShape, updated, deps = {}, previousRefreshToken = '') {
   const readFile = deps.readFile || fs.promises.readFile;
   const writeFile = deps.writeFile || fs.promises.writeFile;
-  const rename = deps.rename || fs.promises.rename;
   let existing;
   try {
     existing = JSON.parse(await readFile(filePath, 'utf8'));
   } catch (_) { return false; }
   if (!existing || typeof existing !== 'object') return false;
+  if (previousRefreshToken && extractClaudeOauth(existing)?.refreshToken !== previousRefreshToken) return 'superseded';
   if (fileShape === 'claudeAiOauth') {
     existing.claudeAiOauth = { ...(existing.claudeAiOauth || {}), ...updated };
   } else {
@@ -652,7 +672,7 @@ async function writeClaudeCredentials(filePath, fileShape, updated, deps = {}) {
   const tmpPath = `${filePath}.tmp-${process.pid}-${Date.now()}`;
   try {
     await writeFile(tmpPath, `${JSON.stringify(existing, null, 2)}\n`, { mode: 0o600 });
-    await rename(tmpPath, filePath);
+    await replaceClaudeCredentialFile(tmpPath, filePath, deps);
     return true;
   } catch (_) {
     try { await (deps.unlink || fs.promises.unlink)(tmpPath); } catch (__) {}
@@ -662,7 +682,39 @@ async function writeClaudeCredentials(filePath, fileShape, updated, deps = {}) {
 
 async function persistClaudeRefresh(credentials, refreshed, deps = {}) {
   if (credentials.source !== 'file' || !credentials.filePath) return;
-  await writeClaudeCredentials(credentials.filePath, credentials.fileShape, refreshed, deps).catch(() => {});
+  const written = await writeClaudeCredentials(
+    credentials.filePath, credentials.fileShape, refreshed, deps, credentials.refreshToken
+  ).catch(() => false);
+  if (written) unsavedClaudeRefreshes.delete(credentials.filePath);
+  else {
+    unsavedClaudeRefreshes.set(credentials.filePath, {
+      previousRefreshToken: credentials.refreshToken, refreshed
+    });
+  }
+}
+
+// A refresh retires the token on disk, so a renewed login that could not be
+// saved is the only working copy. Keep using it, and saving it, until it lands.
+const unsavedClaudeRefreshes = new Map();
+
+async function withUnsavedClaudeRefresh(credentials, deps = {}) {
+  const unsaved = unsavedClaudeRefreshes.get(credentials.filePath);
+  if (!unsaved) return credentials;
+  if (credentials.refreshToken !== unsaved.previousRefreshToken) {
+    unsavedClaudeRefreshes.delete(credentials.filePath);
+    return credentials;
+  }
+  await persistClaudeRefresh(credentials, unsaved.refreshed, deps);
+  return { ...credentials, ...unsaved.refreshed };
+}
+
+// Claude Code renews the same login. Take the one it saved, if any, over
+// spending a token it has already replaced.
+async function newerClaudeCredentials(currentCredentials, deps = {}) {
+  if (currentCredentials.source !== 'file') return null;
+  const latest = await readClaudeCredentials(deps).catch(() => null);
+  return latest?.filePath === currentCredentials.filePath
+    && latest.accessToken !== currentCredentials.accessToken ? latest : null;
 }
 
 function callClaudeUsage(accessToken, deps = {}) {
@@ -1353,8 +1405,18 @@ async function refreshClaudeCredentials(currentCredentials, deps = {}, options =
   if (!currentCredentials.refreshToken) {
     throw errorWithStatus('unauthorized', 'No refresh token available');
   }
-  const refreshed = await refreshClaudeAccessToken(currentCredentials.refreshToken, deps)
-    .catch(limitStage('oauth-refresh'));
+  const newer = await newerClaudeCredentials(currentCredentials, deps);
+  if (newer) return newer;
+  let refreshed;
+  try {
+    refreshed = await refreshClaudeAccessToken(currentCredentials.refreshToken, deps)
+      .catch(limitStage('oauth-refresh'));
+  } catch (error) {
+    // Claude Code may have won the race while this request was in flight.
+    const winner = error?.status === 'unauthorized' ? await newerClaudeCredentials(currentCredentials, deps) : null;
+    if (winner) return winner;
+    throw error;
+  }
   await persistClaudeRefresh(currentCredentials, refreshed, deps);
   return { ...currentCredentials, ...refreshed };
 }
@@ -2329,6 +2391,7 @@ module.exports = {
   parseClaudeCliUsageText,
   rankClaudeCredentialFiles,
   refreshClaudeAccessToken,
+  readClaudeCredentials,
   refreshClaudeCredentials,
   runClaudeAuthStatus,
   touchClaudeAuthPath,

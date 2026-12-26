@@ -92,6 +92,8 @@ OAuth usage refreshes reactively after unauthorized responses. Non-macOS platfor
 
 CLI subprocesses set `CLAUDE_CODE_SKIP_PROMPT_HISTORY=1` to suppress prompt history/transcripts, including PTY `/usage` and `/status`. Print also passes `--no-session-persistence`; that flag does not replace the environment setting for interactive probes. Existing transcripts/imported copies are untouched; account-side session creation is unverified.
 
+OAuth refresh writes the renewed login back with a retried rename, because Windows refuses to replace a file that another process holds open. A login that still cannot be written stays in use from memory and is saved on the next probe. A login that Claude Code renewed or replaced in the meantime wins and is never overwritten.
+
 ## Usage-limit reset grants
 
 Both usage responses carry Anthropic's reset coupons in a `cedar_ember` block only when the request asks for it, so every OAuth and Web usage call sends `cedar_ember=1` — the same request, not an extra fetch. Grants that still hold resets and have not reached `ends_at` map onto `provider.resetCredits` with per-grant detail (label, cleared windows, usability flags); spent and lapsed grants are dropped so the count never promises a reset the account cannot use.
@@ -117,5 +119,5 @@ Prepaid balance is best effort and cached more slowly than usage. A failed or re
 For retained Desktop discovery and watch rules, run `node --test tests/shared/claudeDesktopWatch.test.js tests/shared/tokscaleUpstreamSources.test.js`. Run the Claude session, limits and Electron transport tests when changing those parts of this note:
 
 ```bash
-node --test tests/shared/claudeProbe.test.js tests/shared/claudePrintedUsage.test.js tests/shared/claudeSessionActivity.test.js tests/shared/claudeSessionMetadata.test.js tests/shared/limitCollector.claude.test.js tests/electron/claudeWebFetch.test.js
+node --test tests/shared/claudeCredentialRefresh.test.js tests/shared/claudeProbe.test.js tests/shared/claudePrintedUsage.test.js tests/shared/claudeSessionActivity.test.js tests/shared/claudeSessionMetadata.test.js tests/shared/limitCollector.claude.test.js tests/electron/claudeWebFetch.test.js
 ```
