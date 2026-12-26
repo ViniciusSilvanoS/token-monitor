@@ -17,6 +17,7 @@ const { claudeWebAccountMetadata, normalizeClaudeManagedAccounts } = require('./
 const { hashKey } = require('../../hashKey');
 const { listRunningWslDistros } = require('../../wslUsage');
 const { CLAUDE_PROBE_ARGS, prepareClaudeProbeDir } = require('./probe');
+const { readClaudeLocalLimits } = require('./localLimits');
 const {
   PLAN_LABEL_ALIASES,
   TOKEN_MONITOR_USER_AGENT,
@@ -1551,11 +1552,34 @@ async function fetchClaudeAccountsLimits(options = {}, deps = {}) {
   }), ...removals];
 }
 
+async function fetchClaudeLocalLimits(nowMs, deps) {
+  const env = deps.env || process.env;
+  // A token set on purpose names the account to show, and it never rotates.
+  if (env.CLAUDE_CODE_OAUTH_TOKEN) return null;
+  const configDir = path.dirname(deps.claudeCredentialPath || claudeCredentialPath(env));
+  const local = await readClaudeLocalLimits(configDir, nowMs, deps);
+  if (!local) return null;
+  const account = local.account || {};
+  return mapClaudeUsageToProvider(local.usage, {
+    ...claudeOauthAccountIdentity({
+      account: { uuid: account.accountUuid, email: account.emailAddress, display_name: account.displayName },
+      organization: { uuid: account.organizationUuid, name: account.organizationName }
+    }),
+    accountLabel: claudePlanLabelFromParts(account.organizationType, account.organizationRateLimitTier),
+    // Checked now: the percentage only changes when Claude Code answers again.
+    updatedAt: nowIso(nowMs),
+    source: 'local'
+  });
+}
+
 async function fetchClaudeLimits(options = {}, deps = {}) {
   const nowMs = (deps.now || Date.now)();
   const platform = deps.platform || process.platform;
   const webCookie = claudeWebCookie(deps.env || process.env, options);
   if (webCookie) return fetchClaudeWebLimits(webCookie, deps, options);
+  // While Claude Code reports its own limits, its saved login is never read or renewed.
+  const local = await fetchClaudeLocalLimits(nowMs, deps).catch(limitStage('local-file'));
+  if (local) return local;
   let oauthIdentity = null;
   try {
     let credentials = await readClaudeCredentials(deps).catch(limitStage('credentials'));

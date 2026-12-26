@@ -4,7 +4,7 @@ ids: [claude]
 read_when:
   - Changing Claude session roots, titles, turn state or live context parsing
   - Changing retained Claude Desktop discovery or transcript watch policies
-  - Changing Claude OAuth, Web session or CLI limits collection
+  - Changing Claude OAuth, Web session, local or CLI limits collection
   - Changing Claude account identity, prepaid credits or cookie renewal
 ---
 
@@ -71,8 +71,11 @@ The [shared activity pipeline](../architecture.md) owns refresh, patches and thi
 The single-credential `fetchClaudeLimits()` remains the form validator and uses these mutually exclusive paths:
 
 1. an explicitly configured Claude Web `sessionKey`;
-2. Claude Code OAuth credentials discovered from env/file, Windows Credential Manager or macOS Keychain;
-3. the authenticated Claude CLI usage screen as a fallback only for not-configured, rate-limited, unavailable or generic OAuth failures.
+2. the limits Claude Code itself reports to a [local file](#limits-reported-by-claude-code), unless `CLAUDE_CODE_OAUTH_TOKEN` names an account explicitly;
+3. Claude Code OAuth credentials discovered from env/file, Windows Credential Manager or macOS Keychain;
+4. the authenticated Claude CLI usage screen as a fallback only for not-configured, rate-limited, unavailable or generic OAuth failures.
+
+While the local file exists, sources 3 and 4 are never tried, even when the file cannot be read. OAuth refresh tokens rotate, so a renewal that cannot be saved signs the user out of Claude Code; a source that only needs a percentage must not take that risk.
 
 The desktop **Allow Claude CLI fallback** setting defaults on. Turning it off prevents limits collection from launching Claude CLI for auth checks, `/usage` or delegated macOS `/status` credential refresh. Web and direct OAuth requests continue; non-macOS OAuth token refresh does not require CLI and remains available. Failed reads use the normal limits-runtime error and last-good retention behavior. The setting applies to this device, not other devices contributing quota readings.
 
@@ -93,6 +96,27 @@ OAuth usage refreshes reactively after unauthorized responses. Non-macOS platfor
 CLI subprocesses set `CLAUDE_CODE_SKIP_PROMPT_HISTORY=1` to suppress prompt history/transcripts, including PTY `/usage` and `/status`. Print also passes `--no-session-persistence`; that flag does not replace the environment setting for interactive probes. Existing transcripts/imported copies are untouched; account-side session creation is unverified.
 
 OAuth refresh writes the renewed login back with a retried rename, because Windows refuses to replace a file that another process holds open. A login that still cannot be written stays in use from memory and is saved on the next probe. A login that Claude Code renewed or replaced in the meantime wins and is never overwritten.
+
+### Limits reported by Claude Code
+
+Claude Code receives the 5-hour and weekly percentages with every answer. The [mod](https://code.claude.com/docs/en/plugins) in `integrations/claude-code-limits` hears `session.measure` and saves them to `<configDir>/token-monitor/claude-limits.json`, in terminal and desktop sessions alike. The file holds a percentage, reset time and observation time per window. It never holds an account, prompt or credential. A file whose `version` is not 1 counts as absent.
+
+Install it from a folder that stays in place, because Claude Code reads a folder marketplace directly from that folder. Copy `integrations/claude-code-limits` out of the checkout, then run:
+
+```bash
+claude plugin marketplace add <copied folder>
+claude plugin install token-monitor-limits@token-monitor
+```
+
+Sessions opened after that report their limits. `claude plugin uninstall token-monitor-limits@token-monitor`, followed by deleting `<configDir>/token-monitor`, returns to the OAuth source. Delete the file too: a leftover one keeps the OAuth source switched off.
+
+All sessions share the file. The mod merges with conditional writes and ignores a window that already reset. A measurement in which only a limit moved can come from an idle session, so it may raise a percentage but not lower it.
+
+`localLimits.js` reads the file on each poll and applies these rules:
+
+- `updatedAt` is the time of the check, since a percentage changes only when Claude answers. Use on claude.ai or another device therefore appears with the next local answer.
+- After its reset, a window reads 0%, unless the `sessions/` registry shows that a session ran since. Then the reading is `unavailable`, because a session without the mod used an unknown amount.
+- The account comes from `oauthAccount` in Claude Code's `.claude.json`, which holds no credential. It yields the same key as the OAuth profile, so history continues across sources. After an account switch, the previous percentage is attributed to the new account until its first answer.
 
 ## Usage-limit reset grants
 
@@ -119,5 +143,12 @@ Prepaid balance is best effort and cached more slowly than usage. A failed or re
 For retained Desktop discovery and watch rules, run `node --test tests/shared/claudeDesktopWatch.test.js tests/shared/tokscaleUpstreamSources.test.js`. Run the Claude session, limits and Electron transport tests when changing those parts of this note:
 
 ```bash
-node --test tests/shared/claudeCredentialRefresh.test.js tests/shared/claudeProbe.test.js tests/shared/claudePrintedUsage.test.js tests/shared/claudeSessionActivity.test.js tests/shared/claudeSessionMetadata.test.js tests/shared/limitCollector.claude.test.js tests/electron/claudeWebFetch.test.js
+node --test tests/shared/claudeLocalLimits.test.js tests/shared/claudeCredentialRefresh.test.js tests/shared/claudeProbe.test.js tests/shared/claudePrintedUsage.test.js tests/shared/claudeSessionActivity.test.js tests/shared/claudeSessionMetadata.test.js tests/shared/limitCollector.claude.test.js tests/electron/claudeWebFetch.test.js
+```
+
+Check the mod with Claude Code 2.1.287 or newer:
+
+```bash
+claude plugin validate integrations/claude-code-limits
+claude plugin test integrations/claude-code-limits
 ```

@@ -1,0 +1,5 @@
+{
+  "name": "token-monitor-limits",
+  "version": "1.0.0",
+  "description": "Saves the plan limit percentages Claude Code receives with each answer, so Token Monitor can show them without a login."
+}

@@ -35,7 +35,8 @@ function fixture(t) {
     if (url.endsWith('/prepaid/credits')) return response(200, { amount: 0, currency: 'USD' });
     return response(200, { five_hour: { utilization: 20 } });
   };
-  const deps = { env: {}, readMacKeychain: false, readWindowsCredential: false,
+  const deps = { env: {}, claudeCredentialPath: path.join(dir, '.credentials.json'),
+    readMacKeychain: false, readWindowsCredential: false,
     stat: async () => { throw Object.assign(new Error('missing'), { code: 'ENOENT' }); },
     isClaudeCliAuthenticated: async () => false, fetch, autoStart: false, autoRetry: false };
   const saveSettings = () => {

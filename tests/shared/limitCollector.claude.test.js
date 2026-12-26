@@ -1136,6 +1136,7 @@ test('Claude PTY usage probes suppress history without changing the parent envir
       platform,
       env,
       claudeProbeDir: probeDir,
+      claudeCredentialPath: '/tmp/missing-claude-credentials.json',
       stat: async () => { throw Object.assign(new Error('missing'), { code: 'ENOENT' }); },
       readMacKeychain: false,
       isClaudeCliAuthenticated: async () => true,
