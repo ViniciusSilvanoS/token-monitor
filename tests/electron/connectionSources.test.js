@@ -170,7 +170,7 @@ test('a single-source provider is live on any fresh reading', () => {
 });
 
 test('complements follow the ordered alternatives and join with +', () => {
-  assert.deepEqual(renderConnection('claude').joints, ['›', '+']);
+  assert.deepEqual(renderConnection('claude').joints, ['›', '›', '+']);
   const opencode = renderConnection('opencode');
   assert.deepEqual(opencode.items.map(item => item.dataset.kind), ['apiKey', 'oauth', 'file', 'web']);
   assert.deepEqual(opencode.joints, ['›', '›', '+']);

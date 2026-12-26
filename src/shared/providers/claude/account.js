@@ -8,6 +8,7 @@ module.exports = /** @satisfies {import('../../limits/accounts').AccountDeclarat
   accountSlots: true,
   accountSlotOwner: true,
   sources: [
+    { id: 'local', kind: 'desktop', relation: 'alternative', products: ['claude'], labelKey: 'settings.limits.sources.desktop', descriptionKey: 'settings.limits.sources.claudeLocalDescription' },
     { id: 'oauth', kind: 'oauth', relation: 'alternative', products: ['claude'], labelKey: 'settings.limits.sources.oauth', descriptionKey: 'settings.limits.sources.oauthDescription' },
     { id: 'cli', kind: 'cli', relation: 'alternative', products: ['claude'], labelKey: 'settings.limits.sources.cli', descriptionKey: 'settings.limits.sources.cliDescription' },
     { id: 'web', kind: 'web', relation: 'complement', products: ['claude'], labelKey: 'settings.limits.sources.web', descriptionKey: 'settings.limits.sources.webDescription' }

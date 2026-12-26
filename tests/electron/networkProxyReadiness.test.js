@@ -78,7 +78,7 @@ for (const proxyUrl of ['http://127.0.0.1:7897', 'socks5://invalid']) {
     const runtime = createLimitsRuntime({
       limitProviders: ['claude'], claudeWebCookie: 'sessionKey=sk-ant-synthetic-test-only', claudePrepaidBalanceEnabled: false
     }, {
-      autoStart: false, autoRetry: false, env: {},
+      autoStart: false, autoRetry: false, env: {}, claudeCredentialPath: '/tmp/missing-claude-credentials.json',
       claudeWebFetch: vm.runInContext('electronClaudeWebFetch', h.context),
       fetch: h.limits(), providerRuntimeState: new Map()
     });
@@ -103,7 +103,7 @@ for (const proxyUrl of ['http://127.0.0.1:7897', 'socks5://invalid']) {
     const runtime = createLimitsRuntime({
       limitProviders: ['claude'], claudeWebCookie: 'sessionKey=sk-ant-synthetic-test-only', claudePrepaidBalanceEnabled: false
     }, {
-      autoStart: false, autoRetry: false, env: {},
+      autoStart: false, autoRetry: false, env: {}, claudeCredentialPath: '/tmp/missing-claude-credentials.json',
       claudeWebFetch: vm.runInContext('electronClaudeWebFetch', h.context), fetch: h.limits(),
       providerRuntimeState: new Map()
     });

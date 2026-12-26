@@ -49,7 +49,7 @@ for (const platform of ['darwin', 'win32', 'linux']) {
 test('disabled Claude CLI fallback does not probe auth when credentials are missing', async () => {
   const { calls, deps } = depsWithCliCounter();
   Object.assign(deps, {
-    env: {}, readMacKeychain: false,
+    env: {}, claudeCredentialPath: '/tmp/missing-claude-credentials.json', readMacKeychain: false,
     stat: async () => { throw Object.assign(new Error('missing'), { code: 'ENOENT' }); }
   });
   await assert.rejects(fetchClaudeLimits({ claudeCliFallbackEnabled: false }, deps), { status: 'notConfigured' });
@@ -129,7 +129,10 @@ test('disabled macOS CLI fallback rereads externally refreshed credentials after
   let requests = 0;
   Object.assign(deps, {
     env: {}, stat: async () => ({ mtimeMs: 1 }),
-    readFile: async () => JSON.stringify({ claudeAiOauth: { accessToken: ++reads === 1 ? 'old-token' : 'fresh-token' } }),
+    readFile: async (file) => {
+      if (!file.endsWith('.credentials.json')) throw Object.assign(new Error('missing'), { code: 'ENOENT' });
+      return JSON.stringify({ claudeAiOauth: { accessToken: ++reads === 1 ? 'old-token' : 'fresh-token' } });
+    },
     fetch: async (url, options) => {
       requests++;
       if (options.headers.authorization === 'Bearer old-token') return { ok: false, status: 401 };
